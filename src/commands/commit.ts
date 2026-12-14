@@ -16,6 +16,7 @@ import {
   printInfo,
   printDivider,
   printWarning,
+  commandFailure,
 } from '../utils/display';
 
 const { execFileSync } = childProcess;
@@ -27,6 +28,7 @@ export async function commitCommand(): Promise<void> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       printError(message);
+      process.exitCode = 1;
       return;
     }
 
@@ -40,18 +42,27 @@ export async function commitCommand(): Promise<void> {
       spinner.fail();
       const message = err instanceof Error ? err.message : String(err);
       printError(message);
+      process.exitCode = 1;
       return;
     }
 
     const repoContext = getRepositoryContext();
 
     spinner.text = 'Generating commit message with AI…';
-    const response = await AIService.chatWithFallback(
-      buildAIRequest({
-        systemPrompt: commitSystemPrompt(),
-        userPrompt: commitUserPrompt(trimDiff(diff), repoContext),
-      })
-    );
+    let response;
+    try {
+      response = await AIService.chatWithFallback(
+        buildAIRequest({
+          systemPrompt: commitSystemPrompt(),
+          userPrompt: commitUserPrompt(trimDiff(diff), repoContext),
+        })
+      );
+    } catch (err) {
+      spinner.fail();
+      const message = err instanceof Error ? err.message : String(err);
+      commandFailure(message);
+      return;
+    }
 
     const message = response.content;
 
@@ -61,9 +72,11 @@ export async function commitCommand(): Promise<void> {
     printInfo(message);
     printDivider();
 
+    // State-changing confirmation: require an explicit opt-in. Defaulting to
+    // yes would let a stray enter key create a commit the user did not intend.
     const useThis = await confirm({
-      message: 'Use this commit message?',
-      default: true,
+      message: 'Use this commit message and create the commit?',
+      default: false,
     });
 
     if (useThis) {
@@ -72,6 +85,7 @@ export async function commitCommand(): Promise<void> {
         printSuccess('Commit created successfully!');
       } catch {
         printError('Failed to create commit.');
+        process.exitCode = 1;
       }
     } else {
       printWarning('Commit cancelled. You can edit and run git commit manually.');
@@ -79,6 +93,6 @@ export async function commitCommand(): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     printError(message);
+    process.exitCode = 1;
   }
 }
-

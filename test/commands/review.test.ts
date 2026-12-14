@@ -93,20 +93,24 @@ function makeContext(): ChangeContext {
           insertions: 3,
           deletions: 1,
           binaryFiles: 0,
-          byStatus: { modified: 1, added: 0, deleted: 0, renamed: 0, copied: 0, typechanged: 0, unmerged: 0 },
+          byStatus: { modified: 1, added: 0, deleted: 0, renamed: 0, copied: 0, 'type-changed': 0, unmerged: 0, unknown: 0 },
         },
         signals: {
-          hasTests: false,
-          hasConfiguration: false,
-          hasMigration: false,
-          hasDependencyChange: false,
-          hasDocumentation: false,
-          hasBinary: false,
-          hasRenameOrCopy: false,
-          hasDeletion: false,
-          hasConflict: false,
-          categories: ['source'],
-          subsystems: ['src'],
+          testChanges: false,
+          configurationChanges: false,
+          dependencyChanges: false,
+          packageMetadataChanges: false,
+          schemaOrMigrationChanges: false,
+          persistenceOrStorageChanges: false,
+          cliSurfaceChanges: false,
+          apiOrInterfaceChanges: false,
+          documentationChanges: false,
+          generatedOrBuildOutputChanges: false,
+          securitySensitivePaths: [],
+          sourceCodeChanges: false,
+          testOnlyChange: false,
+          deletedSourceFiles: [],
+          unstagedChangesPresent: false,
         },
         tier: 'moderate',
         tierReasons: ['source change'],
@@ -170,6 +174,7 @@ function makeContext(): ChangeContext {
 
 describe('reviewCommand evidence integration', () => {
   beforeEach(() => {
+    process.exitCode = undefined;
     vi.clearAllMocks();
     composeChangeContextMock.mockResolvedValue(makeContext());
     chatWithFallbackMock.mockResolvedValue({
@@ -192,5 +197,15 @@ describe('reviewCommand evidence integration', () => {
     expect(request.userPrompt).toContain('Staged diff (index vs HEAD)');
     expect(request.userPrompt).toContain('export function feature()');
     expect(request.userPrompt).toContain('Evidence limitations');
+  });
+
+  it('exits unsuccessfully when the evidence-backed review does not pass', async () => {
+    chatWithFallbackMock.mockResolvedValue({
+      content: JSON.stringify({ score: 4, summary: 'Critical issues found', issues: [] }),
+    });
+
+    await reviewCommand();
+
+    expect(process.exitCode).toBe(1);
   });
 });

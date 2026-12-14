@@ -3,8 +3,10 @@ import simpleGit, { type StatusResult } from 'simple-git';
 
 import { resolveRepositoryIdentity, type RepositoryIdentity } from './repository.identity';
 import { resolveRepoRoot } from '../../inspect/root';
+import { shouldIgnorePath } from '../../inspect/ignore';
+import { compareStrings, sortStrings } from '../../inspect/fs';
 
-export const CURRENT_INSPECTION_VERSION = 1;
+export const CURRENT_INSPECTION_VERSION = 7;
 
 export type RepositoryWorktreeState =
   | 'clean'
@@ -27,6 +29,7 @@ export interface RepositoryStatus {
   deleted: string[];
   renamed: Array<{ from: string; to: string }>;
   conflicted: string[];
+  ignored: string[];
   entries: RepositoryStatusEntry[];
   fingerprint: string;
 }
@@ -37,6 +40,7 @@ export interface RepositoryState {
   worktreeState: RepositoryWorktreeState;
   status: RepositoryStatus;
   inspectionVersion: number;
+  snapshotReuseEligible: boolean;
 }
 
 function sortedUnique(values: string[]): string[] {
@@ -51,7 +55,7 @@ function normalizeStatus(status: StatusResult): Omit<RepositoryStatus, 'fingerpr
       workingTree: file.working_dir,
       ...(file.from ? { from: file.from } : {}),
     }))
-    .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
+    .sort((left, right) => compareStrings(JSON.stringify(left), JSON.stringify(right)));
 
   return {
     staged: sortedUnique(status.staged),
@@ -60,8 +64,9 @@ function normalizeStatus(status: StatusResult): Omit<RepositoryStatus, 'fingerpr
     deleted: sortedUnique(status.deleted),
     renamed: status.renamed
       .map(({ from, to }) => ({ from, to }))
-      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+      .sort((left, right) => compareStrings(JSON.stringify(left), JSON.stringify(right))),
     conflicted: sortedUnique(status.conflicted),
+    ignored: sortedUnique(status.ignored ?? []),
     entries,
   };
 }
@@ -72,13 +77,15 @@ function normalizeStatus(status: StatusResult): Omit<RepositoryStatus, 'fingerpr
  */
 export function createRepositoryStatusFingerprint(status: Omit<RepositoryStatus, 'fingerprint'>): string {
   const canonical = JSON.stringify({
-    staged: [...status.staged].sort(),
-    modified: [...status.modified].sort(),
-    untracked: [...status.untracked].sort(),
-    deleted: [...status.deleted].sort(),
-    renamed: [...status.renamed].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
-    conflicted: [...status.conflicted].sort(),
-    entries: [...status.entries].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+    staged: sortStrings([...status.staged]),
+    modified: sortStrings([...status.modified]),
+    untracked: sortStrings([...status.untracked]),
+    deleted: sortStrings([...status.deleted]),
+    renamed: [...status.renamed].sort((left, right) => compareStrings(JSON.stringify(left), JSON.stringify(right))),
+    conflicted: sortStrings([...status.conflicted]),
+    ignored: sortStrings([...status.ignored]
+      .filter((relativePath) => !shouldIgnorePath(relativePath))),
+    entries: [...status.entries].sort((left, right) => compareStrings(JSON.stringify(left), JSON.stringify(right))),
   });
 
   return createHash('sha256').update(canonical).digest('hex');
@@ -111,6 +118,44 @@ function isDirty(status: RepositoryStatus): boolean {
     status.conflicted.length > 0;
 }
 
+function hasUnsafeTrackedInputs(indexEntries: string): boolean {
+  for (const entry of indexEntries.split('\0')) {
+    if (!entry) continue;
+
+    const separator = entry.indexOf('\t');
+    const header = separator >= 0 ? entry.slice(0, separator) : '';
+    const match = header.match(/^([A-Za-z]) (\d{6}) [0-9a-f]+ \d+$/i);
+    if (!match) {
+      throw new Error(`Could not validate Git index entry: ${entry}`);
+    }
+
+    const [, tag, mode] = match;
+    if (tag !== 'H' || mode === '120000' || mode === '160000') return true;
+  }
+  return false;
+}
+
+function hasProfileVisibleIgnoredInputs(status: RepositoryStatus): boolean {
+  return status.ignored.some((relativePath) => !shouldIgnorePath(relativePath));
+}
+
+function emptyStatus(): RepositoryStatus {
+  const normalized = {
+    staged: [],
+    modified: [],
+    untracked: [],
+    deleted: [],
+    renamed: [],
+    conflicted: [],
+    ignored: [],
+    entries: [],
+  };
+  return {
+    ...normalized,
+    fingerprint: createRepositoryStatusFingerprint(normalized),
+  };
+}
+
 /**
  * Observes repository state without changing Git, the filesystem, or process CWD.
  */
@@ -123,30 +168,14 @@ export async function observeRepositoryState(inputPath?: string): Promise<Reposi
     return {
       identity,
       worktreeState: 'non-git',
-      status: {
-        staged: [],
-        modified: [],
-        untracked: [],
-        deleted: [],
-        renamed: [],
-        conflicted: [],
-        entries: [],
-        fingerprint: createRepositoryStatusFingerprint({
-          staged: [],
-          modified: [],
-          untracked: [],
-          deleted: [],
-          renamed: [],
-          conflicted: [],
-          entries: [],
-        }),
-      },
+      status: emptyStatus(),
       inspectionVersion: CURRENT_INSPECTION_VERSION,
+      snapshotReuseEligible: false,
     };
   }
 
   const repositoryGit = simpleGit(root);
-  const gitStatus = await repositoryGit.status();
+  const gitStatus = await repositoryGit.status(['--ignored=matching']);
   const status = toRepositoryStatus(gitStatus);
 
   let headRevision: string | undefined;
@@ -167,8 +196,17 @@ export async function observeRepositoryState(inputPath?: string): Promise<Reposi
       worktreeState: 'unborn',
       status,
       inspectionVersion: CURRENT_INSPECTION_VERSION,
+      snapshotReuseEligible: false,
     };
   }
+
+  const canCheckTrackedInputs = !gitStatus.detached &&
+    !isDirty(status) &&
+    !hasProfileVisibleIgnoredInputs(status);
+  const unsafeTrackedInputs = canCheckTrackedInputs
+    ? hasUnsafeTrackedInputs(await repositoryGit.raw(['ls-files', '--stage', '-v', '-z']))
+    : true;
+  const snapshotReuseEligible = canCheckTrackedInputs && !unsafeTrackedInputs;
 
   return {
     identity,
@@ -176,5 +214,6 @@ export async function observeRepositoryState(inputPath?: string): Promise<Reposi
     worktreeState: gitStatus.detached ? 'detached' : isDirty(status) ? 'dirty' : 'clean',
     status,
     inspectionVersion: CURRENT_INSPECTION_VERSION,
+    snapshotReuseEligible,
   };
 }

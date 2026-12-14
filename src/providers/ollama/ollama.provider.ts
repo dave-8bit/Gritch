@@ -4,6 +4,7 @@ import type { AIRequest, AIResponse } from '../../core/ai/ai.types';
 
 import { assembleAIResponse } from '../../core/ai/helpers/response';
 import { throwFetchHttpError } from '../../core/ai/helpers/http-error';
+import { fetchWithTimeout } from '../../core/ai/helpers/http-timeout';
 import {
   buildChatMessages,
   buildOpenAICompatibleMetadata,
@@ -27,7 +28,7 @@ export class OllamaProvider implements AIProvider {
   async chat(request: AIRequest): Promise<AIResponse> {
     try {
       return await withResponseTiming(async () => {
-        const response = await fetch(
+        const response = await fetchWithTimeout(
           `${OLLAMA_BASE_URL}/v1/chat/completions`,
           {
             method: 'POST',

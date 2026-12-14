@@ -87,6 +87,7 @@ function makeStatus(overrides: Partial<RepositoryStatus> = {}): RepositoryStatus
     renamed: [],
     conflicted: [],
     entries: [],
+    ignored: [],
     fingerprint: 'fp',
     ...overrides,
   };

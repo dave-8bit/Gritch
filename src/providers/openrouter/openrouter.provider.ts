@@ -5,6 +5,7 @@ import type { AIRequest, AIResponse } from '../../core/ai/ai.types';
 import { requireApiKey } from '../../core/ai/helpers/api-key';
 import { assembleAIResponse } from '../../core/ai/helpers/response';
 import { throwFetchHttpError } from '../../core/ai/helpers/http-error';
+import { fetchWithTimeout } from '../../core/ai/helpers/http-timeout';
 import {
   buildChatMessages,
   buildOpenAICompatibleMetadata,
@@ -29,18 +30,21 @@ export class OpenRouterProvider implements AIProvider {
 
     try {
       return await withResponseTiming(async () => {
-        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${key}`,
-            'Content-Type': 'application/json',
+        const response = await fetchWithTimeout(
+          'https://openrouter.ai/api/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${key}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: request.model ?? 'openai/gpt-3.5-turbo',
+              max_tokens: request.maxTokens ?? 1024,
+              messages: buildChatMessages(request.systemPrompt, request.userPrompt),
+            }),
           },
-          body: JSON.stringify({
-            model: request.model ?? 'openai/gpt-3.5-turbo',
-            max_tokens: request.maxTokens ?? 1024,
-            messages: buildChatMessages(request.systemPrompt, request.userPrompt),
-          }),
-        });
+        );
 
         if (!response.ok) {
           await throwFetchHttpError({

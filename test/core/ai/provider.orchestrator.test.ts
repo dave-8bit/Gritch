@@ -170,16 +170,18 @@ describe('Provider orchestrator', () => {
     expect(mockProviders.groq.chat).not.toHaveBeenCalled();
   });
 
-  it('provider with missing API key does NOT fallback - throws immediately', async () => {
+  it('provider with missing API key skips to the next viable provider', async () => {
     mockGetActiveProviderId.mockReturnValue('ollama');
     (mockProviders.ollama.chat as ReturnType<typeof vi.fn>).mockRejectedValue(
-      new Error('Missing GEMINI_API_KEY')
+      new Error('Missing GROQ_API_KEY')
     );
     (mockProviders.groq.chat as ReturnType<typeof vi.fn>).mockResolvedValue(mockSuccessResponse);
 
-    await expect(chatWithFallback(mockRequest, noRetryOptions)).rejects.toThrow('Missing GEMINI_API_KEY');
+    const result = await chatWithFallback(mockRequest, noRetryOptions);
+
+    expect(result).toEqual(mockSuccessResponse);
     expect(mockProviders.ollama.chat).toHaveBeenCalledTimes(1);
-    expect(mockProviders.groq.chat).not.toHaveBeenCalled();
+    expect(mockProviders.groq.chat).toHaveBeenCalledTimes(1);
   });
 
   it('provider with 400 error does NOT fallback - throws immediately', async () => {

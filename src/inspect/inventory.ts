@@ -2,7 +2,7 @@ import path from 'path';
 import { resolveRepoRoot } from './root';
 import { walkFiles, type WalkOptions } from './walker';
 import type { InventoryResult } from './types';
-import { normalizeToPosix } from './fs';
+import { compareStrings, normalizeToPosix } from './fs';
 
 export interface InventoryOptions extends Omit<WalkOptions, 'root'> {
   /** If provided, overrides root auto-resolution */
@@ -37,7 +37,7 @@ export function buildFileInventory(options: InventoryOptions = {}): InventoryRes
     });
   }
 
-  files.sort((left, right) => (left.relativePath ?? left.path).localeCompare(right.relativePath ?? right.path));
+  files.sort((left, right) => compareStrings(left.relativePath ?? left.path, right.relativePath ?? right.path));
 
   return {
     root: resolvedRoot,

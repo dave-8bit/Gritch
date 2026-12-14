@@ -9,6 +9,7 @@ import {
   type RepositoryWorktreeState,
 } from './repository.state';
 import { normalizeRepositoryPath, repositoryPathExtension } from './repository.file-index';
+import { compareStrings } from '../../inspect/fs';
 import {
   classifyChangeFile,
   classifyRisk,
@@ -516,7 +517,7 @@ export class ChangeEvidenceBuilder {
     }
 
     const files = identities.map((entry) => toChangeFileRecord(entry, statistics, conflictedPaths));
-    files.sort((left, right) => left.path.localeCompare(right.path));
+    files.sort((left, right) => compareStrings(left.path, right.path));
 
     // Statistics join fidelity, in both directions: authoritative files
     // without a statistics record, and statistics records matching no

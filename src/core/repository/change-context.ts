@@ -7,6 +7,7 @@ import {
 } from './change-evidence';
 import { getStagedDiff } from './change-diff';
 import { normalizeRepositoryPath } from './repository.file-index';
+import { compareStrings } from '../../inspect/fs';
 import type { RepositoryRetriever } from './repository.retriever';
 import {
   FileSystemRepositoryContentReader,
@@ -607,7 +608,7 @@ export function selectContents(params: {
   const ordered = [...files].sort((left, right) => {
     const leftRank = CONTENT_CATEGORY_PRIORITY[left.category] ?? 4;
     const rightRank = CONTENT_CATEGORY_PRIORITY[right.category] ?? 4;
-    return leftRank === rightRank ? left.path.localeCompare(right.path) : leftRank - rightRank;
+    return leftRank === rightRank ? compareStrings(left.path, right.path) : leftRank - rightRank;
   });
 
   for (const record of ordered) {

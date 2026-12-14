@@ -18,6 +18,7 @@ import {
   ProviderError,
 } from '../../core/ai/helpers/provider-error';
 import { withResponseTiming } from '../../core/ai/helpers/response-timing';
+import { DEFAULT_FETCH_TIMEOUT_MS } from '../../core/ai/helpers/http-timeout';
 import {
   missingApiKeyHealthResult,
   probeProviderHealth,
@@ -35,6 +36,8 @@ export class GroqProvider implements AIProvider {
     const apiKey = process.env.GROQ_API_KEY;
     const groq = new Groq({
       apiKey: apiKey ?? '',
+      timeout: DEFAULT_FETCH_TIMEOUT_MS,
+      maxRetries: 0,
     });
 
     // Fail fast before making any API request.

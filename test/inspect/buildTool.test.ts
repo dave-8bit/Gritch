@@ -47,6 +47,20 @@ describe('inspect/buildTool', () => {
     expect(res.confidence).toBeGreaterThan(0.2);
   });
 
+  it('detects build-tool dependencies declared only in a workspace package', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-bt-workspace-'));
+    setupBasePkg(root, { name: 'workspace-root', workspaces: ['packages/*'] });
+    writeFile(
+      path.join(root, 'packages', 'web', 'package.json'),
+      JSON.stringify({ name: 'web', devDependencies: { vite: '^5.0.0' } }),
+    );
+
+    const res = detectBuildTools(root);
+
+    expect(res.primary).toBe('Vite');
+    expect(res.evidence).toContain('package.json dep: vite');
+  });
+
   it('detects Rollup (deps + config)', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-bt-'));
     setupBasePkg(root, {
@@ -129,6 +143,20 @@ describe('inspect/buildTool', () => {
     const res = detectBuildTools(root);
     // With current strict rules, turbopack should not be detected from next.
     expect(res.primary).not.toBe('Turbopack');
+  });
+
+  it('does not infer Vite from a script containing the word vitest', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-bt-vitest-'));
+    setupBasePkg(root, {
+      name: 'x',
+      version: '0.0.0',
+      devDependencies: { vitest: '^4.0.0' },
+      scripts: { test: 'vitest run' },
+    });
+
+    const res = detectBuildTools(root);
+
+    expect(res.primary).not.toBe('Vite');
   });
 
   it('detects Babel (deps + babel config)', () => {

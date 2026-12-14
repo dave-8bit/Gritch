@@ -8,6 +8,7 @@ import { resolveRepositoryIdentity } from '../../../src/core/repository/reposito
 import { getCurrentHeadRevision } from '../../../src/utils/git';
 
 const temporaryRoots: string[] = [];
+const GIT_TEST_TIMEOUT = 60_000;
 
 function makeRoot(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-repository-'));
@@ -30,7 +31,16 @@ function initializeGitRepository(root: string): void {
 
 afterEach(() => {
   while (temporaryRoots.length > 0) {
-    fs.rmSync(temporaryRoots.pop()!, { recursive: true, force: true });
+    const root = temporaryRoots.pop()!;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        fs.rmSync(root, { recursive: true, force: true });
+        break;
+      } catch {
+        if (attempt >= 4) break;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+    }
   }
 });
 
@@ -105,7 +115,7 @@ describe('current HEAD revision', () => {
 
     const expected = runGit(root, ['rev-parse', 'HEAD']);
     expect(await getCurrentHeadRevision(root)).toBe(expected);
-  });
+  }, GIT_TEST_TIMEOUT);
 
   it('returns undefined for a non-Git directory or unborn branch', async () => {
     const nonGitRoot = makeRoot();
@@ -114,7 +124,7 @@ describe('current HEAD revision', () => {
     const unbornRoot = makeRoot();
     initializeGitRepository(unbornRoot);
     expect(await getCurrentHeadRevision(unbornRoot)).toBeUndefined();
-  });
+  }, GIT_TEST_TIMEOUT);
 
   it('resolves a nested path before reading HEAD', async () => {
     const root = makeRoot();
@@ -126,5 +136,5 @@ describe('current HEAD revision', () => {
     fs.mkdirSync(nested, { recursive: true });
 
     expect(await getCurrentHeadRevision(nested)).toBe(runGit(root, ['rev-parse', 'HEAD']));
-  });
+  }, GIT_TEST_TIMEOUT);
 });

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { InventoryEntry } from './types';
 
 export interface RepositoryTreeNode {
@@ -10,8 +11,16 @@ export interface RepositoryTree {
   children: RepositoryTreeNode[];
 }
 
+/**
+ * Normalise a repository-root-relative path to POSIX segment form.
+ *
+ * Only the platform path separator is treated as a directory separator. On
+ * POSIX a backslash is a valid filename character and must not be converted
+ * to `/`, otherwise valid filenames such as `file\name.txt` are corrupted.
+ */
 function normalizePath(filePath: string): string {
-  return filePath.replace(/[\\/]+/g, '/');
+  const separators = process.platform === 'win32' ? /[\\/]+/ : /\/+/;
+  return filePath.split(separators).filter(Boolean).join('/');
 }
 
 function sortNodes(nodes: RepositoryTreeNode[]): void {

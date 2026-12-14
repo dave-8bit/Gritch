@@ -25,7 +25,7 @@ describe('inspect/walker', () => {
 
     const rels = Array.from(
       walkFiles({ root, maxDepth: 5, maxFiles: 1000, followSymlinks: false })
-    ).map((e) => e.relativePath.replaceAll('\\', '/'));
+    ).map((e) => e.relativePath.split('\\').join('/'));
 
     expect(rels).toContain('src/a.ts');
     expect(rels.some((p) => p.startsWith('node_modules/'))).toBe(false);

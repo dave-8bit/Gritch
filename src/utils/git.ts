@@ -1,8 +1,7 @@
 import simpleGit from 'simple-git';
 
 import { resolveRepoRoot } from '../inspect/root';
-
-const git = simpleGit();
+export { resolveRepoRoot } from '../inspect/root';
 
 export interface RepositoryCommit {
   hash: string;
@@ -11,8 +10,15 @@ export interface RepositoryCommit {
   subject: string;
 }
 
-export async function getStagedDiff(): Promise<string> {
-  const diff = await git.diff(['--cached']);
+/** Resolves the repository root relative to the current working directory. */
+function resolveCurrentRepositoryRoot(): string {
+  return resolveRepoRoot(process.cwd()).root;
+}
+
+export async function getStagedDiff(repositoryPath?: string): Promise<string> {
+  const root = resolveRepoRoot(repositoryPath).root;
+  const repositoryGit = simpleGit(root);
+  const diff = await repositoryGit.diff(['--cached']);
   if (!diff) {
     throw new Error('No staged changes found. Stage your changes with git add first.');
   }
@@ -31,16 +37,19 @@ export async function getCurrentHeadRevision(repositoryPath?: string): Promise<s
   }
 }
 
-export async function getCommitDiff(hash: string): Promise<string> {
-  const diff = await git.show([hash]);
+export async function getCommitDiff(hash: string, repositoryPath?: string): Promise<string> {
+  const root = resolveRepoRoot(repositoryPath).root;
+  const repositoryGit = simpleGit(root);
+  const diff = await repositoryGit.show([hash]);
   if (!diff) {
     throw new Error('Commit not found.');
   }
   return diff;
 }
 
-export async function getCommitsBetween(from: string, to: string): Promise<string> {
-  const log = await git.log({ from, to });
+export async function getCommitsBetween(from: string, to: string, repositoryPath?: string): Promise<string> {
+  const root = resolveRepoRoot(repositoryPath).root;
+  const log = await simpleGit(root).log({ from, to });
 
   if (!log?.all?.length) {
     throw new Error('No commits found between those references.');
@@ -104,9 +113,9 @@ export async function getRecentCommits(
   }
 }
 
-export async function validateRepo(): Promise<void> {
+export async function validateRepo(repositoryPath?: string): Promise<void> {
   try {
-    await git.status();
+    await simpleGit(resolveRepoRoot(repositoryPath).root).status();
   } catch {
     throw new Error('Not a git repository. Please run gritch inside a git project.');
   }

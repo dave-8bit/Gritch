@@ -10,6 +10,8 @@ export interface IgnoreRules {
 const DEFAULT_DIR_NAMES = [
   '.git',
   '.gritch',
+  '.kilo',
+  '.andromity',
   'node_modules',
   'dist',
   'build',

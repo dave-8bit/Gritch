@@ -2,6 +2,7 @@ import path from 'path';
 import { readJsonSafe } from './fs';
 import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
+import { computeHeuristicConfidence } from './evidence';
 
 export type DetectedLanguage =
   | 'TypeScript'
@@ -161,15 +162,10 @@ export function detectLanguagesFromInventory(inv: InventoryResult): LanguageDete
   const primary = scores[0].lang;
   const second = scores[1]?.lang;
 
-  const totalScore = scores.reduce((sum, s) => sum + s.score, 0);
-  const primaryScore = scores[0].score;
-  const ratio = totalScore > 0 ? primaryScore / totalScore : 0;
-
-  // Confidence based on ratio; reduce if close competitor.
-  const secondScore = scores[1]?.score ?? 0;
-  const closenessPenalty = secondScore > 0 && (primaryScore - secondScore) / primaryScore < 0.15 ? 0.12 : 0;
-
-  const confidence = Math.max(0, Math.min(1, ratio - closenessPenalty));
+  const confidence = computeHeuristicConfidence(
+    scores.map((s) => ({ score: s.score })),
+    0.15,
+  );
 
   const secondary = scores.slice(1, 4).map((s) => s.lang);
 
@@ -207,15 +203,16 @@ export function detectLanguages(rootPath?: string): LanguageDetectionResult {
   }
 
   const primary = scores[0].lang;
-  const totalScore = scores.reduce((sum, s) => sum + s.score, 0);
-  const ratio = totalScore > 0 ? scores[0].score / totalScore : 0;
-  const secondScore = scores[1]?.score ?? 0;
-  const closenessPenalty = secondScore > 0 && (scores[0].score - secondScore) / scores[0].score < 0.15 ? 0.12 : 0;
+
+  const confidence = computeHeuristicConfidence(
+    scores.map((s) => ({ score: s.score })),
+    0.15,
+  );
 
   return {
     primary,
     secondary: scores.slice(1, 4).map((s) => s.lang),
-    confidence: Math.max(0, Math.min(1, ratio - closenessPenalty)),
+    confidence,
     evidence,
   };
 }

@@ -13,6 +13,7 @@ function makeRecord(overrides: Partial<ChangeFileRecord>): ChangeFileRecord {
   return {
     path: 'src/a.ts',
     status: 'modified',
+    lineCountsAvailable: true,
     insertions: 1,
     deletions: 0,
     changes: 1,
@@ -34,6 +35,7 @@ function cleanStatus(overrides: Partial<RepositoryStatus> = {}): RepositoryStatu
     renamed: [],
     conflicted: [],
     entries: [],
+    ignored: [],
     fingerprint: 'fp',
     ...overrides,
   };

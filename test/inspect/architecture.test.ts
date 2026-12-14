@@ -35,6 +35,8 @@ describe('inspect/architecture', () => {
     expect(res.workspaceManager).toBe('npm');
     expect(res.monorepo).toBe(true);
     expect(res.confidence).toBeGreaterThan(0);
+    expect(res.evidence).toContain('workspace: package.json workspaces field');
+    expect(res.evidence).toContain('structure: dir: packages/');
   });
 
   it('pnpm workspace: workspaceManager = pnpm', () => {
@@ -106,26 +108,49 @@ describe('inspect/architecture', () => {
     expect(res.evidence).toEqual(['No repository architecture evidence found']);
   });
 
-  it('directory-only evidence: monorepo confidence increases but workspaceManager stays undefined', () => {
+  it('directory-only evidence describes structure without establishing a monorepo', () => {
     const root = makeRoot();
     writePkg(root, { name: 'x', version: '0.0.0' });
     fs.mkdirSync(path.join(root, 'apps'), { recursive: true });
     fs.mkdirSync(path.join(root, 'packages'), { recursive: true });
+
+    const res = detectArchitecture(root);
+    expect(res.monorepo).toBe(false);
+    expect(res.workspaceManager).toBeUndefined();
+    expect(res.confidence).toBeGreaterThan(0);
+    expect(res.directories.apps).toBe(true);
+    expect(res.directories.packages).toBe(true);
+    expect(res.evidence).toContain('structure: dir: apps/');
+    expect(res.evidence).toContain('structure: dir: packages/');
+    expect(res.evidence.some((item) => item.startsWith('workspace:'))).toBe(false);
+  });
+
+  it.each(['backend', 'services', 'packages'] as const)(
+    '%s alone does not establish a monorepo or workspace manager',
+    (directory) => {
+      const root = makeRoot();
+      writePkg(root, { name: 'x', version: '0.0.0' });
+      fs.mkdirSync(path.join(root, directory), { recursive: true });
+
+      const res = detectArchitecture(root);
+      expect(res.monorepo).toBe(false);
+      expect(res.workspaceManager).toBeUndefined();
+      expect(res.directories[directory]).toBe(true);
+      expect(res.evidence).toContain(`structure: dir: ${directory}/`);
+      expect(res.evidence.some((item) => item.startsWith('workspace:'))).toBe(false);
+    },
+  );
+
+  it('recognized workspace evidence is distinguished from inferred directory structure', () => {
+    const root = makeRoot();
+    writePkg(root, { name: 'x', version: '0.0.0', workspaces: ['apps/*'] });
+    writeFile(root, 'apps/a/package.json', '{"name":"a"}');
 
     const res = detectArchitecture(root);
     expect(res.monorepo).toBe(true);
-    expect(res.workspaceManager).toBeUndefined();
-    expect(res.confidence).toBeGreaterThan(0);
-  });
-
-  it('workspaceManager is never inferred from directory names alone', () => {
-    const root = makeRoot();
-    writePkg(root, { name: 'x', version: '0.0.0' });
-    fs.mkdirSync(path.join(root, 'apps'), { recursive: true });
-    fs.mkdirSync(path.join(root, 'packages'), { recursive: true });
-
-    const res = detectArchitecture(root);
-    expect(res.workspaceManager).toBeUndefined();
+    expect(res.workspaceManager).toBe('npm');
+    expect(res.evidence).toContain('workspace: package.json workspaces field');
+    expect(res.evidence).toContain('structure: dir: apps/');
   });
 
   it('RepositoryProfile equivalence: inspectRepository() includes architecture detection', () => {

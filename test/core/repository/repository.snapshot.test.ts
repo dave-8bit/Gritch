@@ -13,7 +13,7 @@ import {
   type RepositorySnapshot,
 } from '../../../src/core/repository/repository.snapshot';
 import { CURRENT_INSPECTION_VERSION } from '../../../src/core/repository/repository.state';
-import { clearDependencyCache } from '../../../src/inspect/dependencies';
+import { clearDependencyCache, loadDependencyInputs } from '../../../src/inspect/dependencies';
 
 const temporaryRoots: string[] = [];
 
@@ -21,18 +21,26 @@ function makeSnapshot(): RepositorySnapshot {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-snapshot-'));
   temporaryRoots.push(root);
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
+    workspaces: ['packages/*'],
     dependencies: { react: '^18.0.0' },
     devDependencies: { vitest: '^4.0.0' },
     scripts: { test: 'vitest' },
     packageManager: 'npm@10.0.0',
   }));
+  fs.mkdirSync(path.join(root, 'packages', 'web'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'packages', 'web', 'package.json'),
+    JSON.stringify({ name: 'web', dependencies: { next: '^14.0.0' } }),
+  );
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src', 'main.tsx'), 'export {};');
 
   const identity = resolveRepositoryIdentity(root);
+  const dependencyInputs = loadDependencyInputs(root);
   return {
     identity,
     sourceRevision: 'a'.repeat(40),
+    dependencyInputFingerprint: dependencyInputs.inputFingerprint,
     repositoryState: {
       headRevision: 'a'.repeat(40),
       worktreeState: 'clean',
@@ -41,7 +49,7 @@ function makeSnapshot(): RepositorySnapshot {
     },
     capturedAt: '2026-09-03T12:00:00.000Z',
     serializationVersion: CURRENT_SERIALIZATION_VERSION,
-    profile: inspectRepository(root),
+    profile: inspectRepository(root, dependencyInputs),
   };
 }
 
@@ -59,6 +67,7 @@ describe('repository snapshot serialization', () => {
 
     expect(restored.identity).toEqual(original.identity);
     expect(restored.sourceRevision).toBe(original.sourceRevision);
+    expect(restored.dependencyInputFingerprint).toBe(original.dependencyInputFingerprint);
     expect(restored.repositoryState).toEqual(original.repositoryState);
     expect(restored.capturedAt).toBe(original.capturedAt);
     expect(restored.serializationVersion).toBe(CURRENT_SERIALIZATION_VERSION);
@@ -69,6 +78,8 @@ describe('repository snapshot serialization', () => {
     expect(restored.profile.architecture).toEqual(original.profile.architecture);
     expect(restored.profile.health).toEqual(original.profile.health);
     expect(restored.profile.dependencies.all).toBeInstanceOf(Set);
+    expect(restored.profile.dependencies.packages).toEqual(original.profile.dependencies.packages);
+    expect(restored.profile.dependencies.packages.map((pkg) => pkg.path)).toEqual(['.', 'packages/web']);
     expect(Array.from(restored.profile.dependencies.all)).toEqual(
       Array.from(original.profile.dependencies.all),
     );
@@ -122,6 +133,11 @@ describe('repository snapshot serialization', () => {
     const future = JSON.parse(serializeRepositorySnapshot(makeSnapshot())) as Record<string, any>;
     future.serializationVersion = CURRENT_SERIALIZATION_VERSION + 1;
     expect(() => deserializeRepositorySnapshot(JSON.stringify(future))).toThrow();
+
+    const previous = JSON.parse(serializeRepositorySnapshot(makeSnapshot())) as Record<string, any>;
+    previous.serializationVersion = CURRENT_SERIALIZATION_VERSION - 1;
+    delete previous.dependencyInputFingerprint;
+    expect(() => deserializeRepositorySnapshot(JSON.stringify(previous))).toThrow();
 
     const invalidIdentity = JSON.parse(serializeRepositorySnapshot(makeSnapshot())) as Record<string, any>;
     invalidIdentity.identity.key = '/different/root';

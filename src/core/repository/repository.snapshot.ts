@@ -2,7 +2,7 @@ import type { RepositoryProfile } from '../../inspect/profile';
 import type { RepositoryIdentity } from './repository.identity';
 import type { RepositoryWorktreeState } from './repository.state';
 
-export const CURRENT_SERIALIZATION_VERSION = 2;
+export const CURRENT_SERIALIZATION_VERSION = 5;
 
 export interface PersistedRepositoryState {
   headRevision?: string;
@@ -14,6 +14,7 @@ export interface PersistedRepositoryState {
 export interface RepositorySnapshot {
   identity: RepositoryIdentity;
   sourceRevision?: string;
+  dependencyInputFingerprint: string;
   repositoryState: PersistedRepositoryState;
   capturedAt: string;
   serializationVersion: number;
@@ -26,6 +27,12 @@ interface SerializedDependencyIndex {
   all: string[];
   packageManager?: string;
   scripts?: Record<string, string>;
+  packages: Array<{
+    path: string;
+    name?: string;
+    dependencies: Record<string, string>;
+    devDependencies: Record<string, string>;
+  }>;
 }
 
 interface SerializedRepositoryProfile extends Omit<RepositoryProfile, 'dependencies'> {
@@ -35,6 +42,7 @@ interface SerializedRepositoryProfile extends Omit<RepositoryProfile, 'dependenc
 interface SerializedRepositorySnapshot {
   identity: RepositoryIdentity;
   sourceRevision?: string;
+  dependencyInputFingerprint: string;
   repositoryState: PersistedRepositoryState;
   capturedAt: string;
   serializationVersion: number;
@@ -94,7 +102,14 @@ function isDependencies(value: unknown): value is SerializedDependencyIndex {
     isStringRecord(value.devDependencies) &&
     isStringArray(value.all) &&
     isOptionalString(value.packageManager) &&
-    (value.scripts === undefined || isStringRecord(value.scripts))
+    (value.scripts === undefined || isStringRecord(value.scripts)) &&
+    Array.isArray(value.packages) &&
+    value.packages.every((pkg) =>
+      isRecord(pkg) &&
+      isString(pkg.path) &&
+      isOptionalString(pkg.name) &&
+      isStringRecord(pkg.dependencies) &&
+      isStringRecord(pkg.devDependencies))
   );
 }
 
@@ -132,12 +147,26 @@ function isHealth(value: unknown): boolean {
   if (!isRecord(value) || !isFiniteNumber(value.score) || value.score < 0 || value.score > 100) {
     return false;
   }
-
   return ['Excellent', 'Good', 'Fair', 'Poor'].includes(String(value.grade)) &&
     isStringArray(value.recommendations) &&
     isStringArray(value.evidence) &&
     isStringArray(value.present) &&
     isStringArray(value.missing);
+}
+
+function isApplication(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  return isOptionalString(value.purpose) &&
+    isStringArray(value.purposeEvidence) &&
+    isStringArray(value.entryPoints) &&
+    isStringArray(value.evidence) &&
+    Array.isArray(value.relationships) &&
+    value.relationships.every((relationship) =>
+      isRecord(relationship) &&
+      isString(relationship.from) &&
+      isString(relationship.to) &&
+      (relationship.kind === 'import' || relationship.kind === 'require'));
 }
 
 function isSerializedProfile(value: unknown): value is SerializedRepositoryProfile {
@@ -157,7 +186,8 @@ function isSerializedProfile(value: unknown): value is SerializedRepositoryProfi
     isDetectionResult(value.database) &&
     isDetectionResult(value.orm) &&
     isArchitecture(value.architecture) &&
-    isHealth(value.health);
+    isHealth(value.health) &&
+    isApplication(value.application);
 }
 
 function isSerializedSnapshot(value: unknown): value is SerializedRepositorySnapshot {
@@ -168,6 +198,7 @@ function isSerializedSnapshot(value: unknown): value is SerializedRepositorySnap
     isString(value.identity.key) &&
     value.identity.root === value.identity.key &&
     isOptionalString(value.sourceRevision) &&
+    isString(value.dependencyInputFingerprint) &&
     isRepositoryState(value.repositoryState) &&
     value.sourceRevision === value.repositoryState.headRevision &&
     isString(value.capturedAt) &&
@@ -192,6 +223,11 @@ function toSerializedProfile(profile: RepositoryProfile): SerializedRepositoryPr
       all: Array.from(profile.dependencies.all),
       packageManager: profile.dependencies.packageManager,
       scripts: profile.dependencies.scripts ? { ...profile.dependencies.scripts } : undefined,
+      packages: profile.dependencies.packages.map((pkg) => ({
+        ...pkg,
+        dependencies: { ...pkg.dependencies },
+        devDependencies: { ...pkg.devDependencies },
+      })),
     },
     testing: profile.testing,
     linting: profile.linting,
@@ -200,15 +236,40 @@ function toSerializedProfile(profile: RepositoryProfile): SerializedRepositoryPr
     orm: profile.orm,
     architecture: profile.architecture,
     health: profile.health,
+    application: profile.application,
   };
 }
 
 function fromSerializedProfile(profile: SerializedRepositoryProfile): RepositoryProfile {
   return {
     ...profile,
+    rootEvidence: profile.rootEvidence,
+    languages: { ...profile.languages, primary: profile.languages.primary },
+    frameworks: { ...profile.frameworks, primary: profile.frameworks.primary },
+    buildTools: { ...profile.buildTools, primary: profile.buildTools.primary },
+    testing: { ...profile.testing, primary: profile.testing.primary },
+    linting: { ...profile.linting, primary: profile.linting.primary },
+    formatting: { ...profile.formatting, primary: profile.formatting.primary },
+    database: { ...profile.database, primary: profile.database.primary },
+    orm: { ...profile.orm, primary: profile.orm.primary },
+    application: profile.application
+      ? {
+          purpose: profile.application.purpose,
+          purposeEvidence: profile.application.purposeEvidence,
+          entryPoints: profile.application.entryPoints,
+          relationships: profile.application.relationships,
+          evidence: profile.application.evidence,
+        }
+      : undefined,
     dependencies: {
       ...profile.dependencies,
       all: new Set(profile.dependencies.all),
+      packageManager: profile.dependencies.packageManager,
+      scripts: profile.dependencies.scripts,
+      packages: profile.dependencies.packages.map((pkg) => ({
+        ...pkg,
+        name: pkg.name,
+      })),
     },
   };
 }
@@ -224,6 +285,7 @@ export function serializeRepositorySnapshot(snapshot: RepositorySnapshot): strin
   const serialized: SerializedRepositorySnapshot = {
     identity: { ...snapshot.identity },
     sourceRevision: snapshot.sourceRevision,
+    dependencyInputFingerprint: snapshot.dependencyInputFingerprint,
     repositoryState: {
       ...snapshot.repositoryState,
     },
@@ -250,6 +312,7 @@ export function deserializeRepositorySnapshot(serialized: string): RepositorySna
   return {
     identity: { ...parsed.identity },
     sourceRevision: parsed.sourceRevision,
+    dependencyInputFingerprint: parsed.dependencyInputFingerprint,
     repositoryState: {
       ...parsed.repositoryState,
     },

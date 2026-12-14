@@ -30,6 +30,7 @@ function makeStatus(overrides: Partial<RepositoryStatus> = {}): RepositoryStatus
     renamed: [],
     conflicted: [],
     entries: [],
+    ignored: [],
     fingerprint: 'fp',
     ...overrides,
   };
@@ -38,9 +39,11 @@ function makeStatus(overrides: Partial<RepositoryStatus> = {}): RepositoryStatus
 function makeState(overrides: Partial<RepositoryState> = {}): RepositoryState {
   return {
     identity: makeIdentity(),
+    headRevision: undefined,
     worktreeState: 'dirty',
     status: makeStatus(),
     inspectionVersion: 1,
+    snapshotReuseEligible: true,
     ...overrides,
   };
 }
@@ -658,7 +661,7 @@ describe('ChangeEvidenceBuilder (unit, mocked git)', () => {
 // ---------------------------------------------------------------------------
 
 /** Real git subprocesses can exceed the 5s default on loaded Windows machines. */
-const GIT_TEST_TIMEOUT = 20_000;
+const GIT_TEST_TIMEOUT = 60_000;
 
 const gitRoots: string[] = [];
 

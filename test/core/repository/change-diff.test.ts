@@ -11,7 +11,7 @@ import {
 } from '../../../src/core/repository/change-diff';
 
 /** Real git subprocesses can exceed the 5s default on loaded Windows machines. */
-const GIT_TEST_TIMEOUT = 20_000;
+const GIT_TEST_TIMEOUT = 60_000;
 
 const gitRoots: string[] = [];
 

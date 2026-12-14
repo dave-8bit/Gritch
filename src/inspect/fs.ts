@@ -33,3 +33,24 @@ export function normalizeToPosix(p: string): string {
   return p.split(path.sep).join('/');
 }
 
+/**
+ * Stable codepoint ordering for deterministic comparisons.
+ *
+ * Uses plain `<` / `>` on UTF-16 code units rather than localeCompare, so
+ * fingerprints, persisted state, file inventories and other
+ * reproducibility-sensitive operations produce identical results across
+ * environments regardless of the system locale.
+ */
+export function compareStrings(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+/**
+ * Sort an array of strings in stable codepoint order.
+ */
+export function sortStrings(values: string[]): string[] {
+  return [...values].sort(compareStrings);
+}
+

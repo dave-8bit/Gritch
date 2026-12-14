@@ -46,6 +46,18 @@ export function makeRepositoryProfile(): RepositoryProfile {
       scripts: {
         test: 'vitest run',
       },
+      packages: [{
+        path: '.',
+        name: 'gritch',
+        dependencies: {
+          express: '^5.0.0',
+          chalk: '^5.0.0',
+        },
+        devDependencies: {
+          typescript: '^5.0.0',
+          vitest: '^4.0.0',
+        },
+      }],
     },
     testing: {
       primary: 'Vitest',

@@ -61,6 +61,43 @@ describe('inspect/profile', () => {
     expect(profile.dependencies.packageManager).toBe('pnpm@9.0.0');
   });
 
+  it('includes workspace dependencies in profile and dependent detector results', () => {
+    const root = makeRoot();
+    writePkg(root, { name: 'workspace-root', workspaces: ['packages/*'] });
+    writeFile(root, 'packages/web/package.json', JSON.stringify({
+      name: 'web',
+      dependencies: { react: '^18.0.0' },
+      devDependencies: { vite: '^5.0.0' },
+    }));
+
+    const profile = inspectRepository(root);
+
+    expect(profile.dependencies.all).toEqual(new Set(['react', 'vite']));
+    expect(profile.dependencies.packages.map((pkg) => pkg.path)).toEqual(['.', 'packages/web']);
+    expect(profile.frameworks.primary).toBe('React');
+    expect(profile.buildTools.primary).toBe('Vite');
+  });
+
+  it('refreshes workspace dependency data on a subsequent repository inspection', () => {
+    const root = makeRoot();
+    writePkg(root, { name: 'workspace-root', workspaces: ['packages/*'] });
+    writeFile(root, 'packages/web/package.json', JSON.stringify({
+      name: 'web',
+      dependencies: { oldDependency: '^1.0.0' },
+    }));
+
+    const first = inspectRepository(root);
+    writeFile(root, 'packages/web/package.json', JSON.stringify({
+      name: 'web',
+      dependencies: { newDependency: '^2.0.0' },
+    }));
+    const second = inspectRepository(root);
+
+    expect(first.dependencies.all.has('oldDependency')).toBe(true);
+    expect(second.dependencies.all.has('oldDependency')).toBe(false);
+    expect(second.dependencies.packages[1].dependencies).toEqual({ newDependency: '^2.0.0' });
+  });
+
   it('profile fields match standalone detector outputs exactly', () => {
     const root = makeRoot();
     setupViteReactRepo(root);

@@ -53,12 +53,33 @@ describe('repository intelligence formatters', () => {
     expect(output).toContain('    - vitest');
   });
 
+  it('shows workspace dependency attribution and declared versions', () => {
+    const profile = makeRepositoryProfile();
+    profile.dependencies.packages = [
+      ...profile.dependencies.packages,
+      {
+        path: 'apps/web',
+        name: '@example/web',
+        dependencies: { react: '^18.0.0' },
+        devDependencies: { vite: '^5.0.0' },
+      },
+    ];
+
+    const output = formatDependencies(profile.dependencies, profile.packageManager);
+
+    expect(output).toContain('  Packages:');
+    expect(output).toContain('    - apps/web (@example/web)');
+    expect(output).toContain('      Runtime: react@^18.0.0');
+    expect(output).toContain('      Development: vite@^5.0.0');
+  });
+
   it('formats an empty dependency state', () => {
     const profile = makeRepositoryProfile();
     profile.dependencies = {
       dependencies: {},
       devDependencies: {},
       all: new Set(),
+      packages: [],
     };
     profile.packageManager = {
       detected: 'unknown',
@@ -135,7 +156,12 @@ describe('repository intelligence formatters', () => {
 
   it('formats an empty dependency state', () => {
     const profile = makeRepositoryProfile();
-    profile.dependencies = { dependencies: {}, devDependencies: {}, all: new Set() };
+    profile.dependencies = {
+      dependencies: {},
+      devDependencies: {},
+      all: new Set(),
+      packages: [],
+    };
 
     const output = formatDoctor(profile);
 

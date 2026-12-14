@@ -4,6 +4,7 @@ import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
 import { fileExists } from './fs';
 import { loadDependencies, type DependencyIndex } from './dependencies';
+import { computeHeuristicConfidence } from './evidence';
 
 export type TestingFrameworkId =
   | 'Vitest'
@@ -107,15 +108,7 @@ function hasDep(index: DependencyIndex, dep: string): boolean {
   return false;
 }
 
-function computeConfidence(scored: Score[]): number {
-  if (scored.length === 0) return 0;
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  if (total <= 0) return 0;
-  const ratio = scored[0].score / total;
-  const second = scored[1]?.score ?? 0;
-  const closenessPenalty = second > 0 && (scored[0].score - second) / scored[0].score < 0.2 ? 0.12 : 0;
-  return Math.max(0, Math.min(1, ratio - closenessPenalty));
-}
+// computeConfidence is provided by src/inspect/evidence.ts.
 
 function hasConfigFile(invPaths: Set<string>, rootPath: string, rel: string): boolean {
   const p = toPosix(rel);
@@ -132,9 +125,10 @@ export function detectTestingFrameworks(rootPath?: string): TestingFrameworkDete
 export function detectTestingFrameworksWithInventory(
   rootPath: string,
   inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
 ): TestingFrameworkDetectionResult {
   const invPaths = normalizeInventoryPaths(inv);
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
 
   const scores = new Map<TestingFrameworkId, number>();
   const evidence: string[] = [];
@@ -177,7 +171,9 @@ export function detectTestingFrameworksWithInventory(
   const secondary = detected.length > 1 ? detected.filter((f) => f !== primary).slice(0, 4) : [];
 
 
-  const confidence = computeConfidence(scored);
+  const confidence = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   return {
     primary,

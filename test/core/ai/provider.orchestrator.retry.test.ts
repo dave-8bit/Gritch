@@ -134,16 +134,18 @@ describe('Provider orchestrator — retry then fallback', () => {
     expect(mockProviders.groq.chat).not.toHaveBeenCalled();
   });
 
-  it('missing API key is not retried and does not fall back', async () => {
+  it('missing API key is not retried and skips to a later viable provider', async () => {
     mockGetActiveProviderId.mockReturnValue('ollama');
     (mockProviders.ollama.chat as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error('Missing GROQ_API_KEY')
     );
+    (mockProviders.groq.chat as ReturnType<typeof vi.fn>).mockResolvedValue(mockSuccessResponse);
 
-    await expect(chatWithFallback(mockRequest, retry3)).rejects.toThrow('Missing GROQ_API_KEY');
+    const result = await chatWithFallback(mockRequest, retry3);
 
+    expect(result).toEqual(mockSuccessResponse);
     expect(mockProviders.ollama.chat).toHaveBeenCalledTimes(1);
-    expect(mockProviders.groq.chat).not.toHaveBeenCalled();
+    expect(mockProviders.groq.chat).toHaveBeenCalledTimes(1);
   });
 
   it('preserves the original (meaningful) ProviderError after retry exhaustion and fallback-to-fallback', async () => {

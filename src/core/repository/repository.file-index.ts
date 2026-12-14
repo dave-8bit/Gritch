@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { RepositoryIdentity } from './repository.identity';
 
 export const CURRENT_FILE_METADATA_VERSION = 1;
@@ -24,9 +25,11 @@ export interface RepositoryFileIndexReader {
 }
 
 export function normalizeRepositoryPath(value: string): string {
+  // On Windows both backslash and slash are directory separators. On POSIX a
+  // backslash is a valid filename character and must be preserved.
+  const separators = process.platform === 'win32' ? /[\\/]+/ : /\/+/;
   return value
-    .replace(/[\\/]+/g, '/')
-    .split('/')
+    .split(separators)
     .filter((segment) => segment.length > 0 && segment !== '.')
     .join('/');
 }

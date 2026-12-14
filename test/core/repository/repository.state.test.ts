@@ -43,6 +43,7 @@ function cleanStatus() {
     deleted: [],
     renamed: [],
     conflicted: [],
+    ignored: [],
     files: [],
     current: 'main',
     tracking: null,
@@ -63,7 +64,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   statusMock.mockResolvedValue(cleanStatus());
   revparseMock.mockResolvedValue('head-sha');
-  rawMock.mockResolvedValue('refs/heads/main');
+  rawMock.mockImplementation((args: string[]) =>
+    args[0] === 'ls-files' ? '' : 'refs/heads/main');
 });
 
 describe('observeRepositoryState', () => {
@@ -76,6 +78,7 @@ describe('observeRepositoryState', () => {
 
     expect(state.identity.root).toBe(path.resolve(root));
     expect(state.worktreeState).toBe('clean');
+    expect(state.snapshotReuseEligible).toBe(true);
     expect(state.headRevision).toBe('head-sha');
     expect(state.status.entries).toEqual([]);
     expect(state.inspectionVersion).toBe(CURRENT_INSPECTION_VERSION);
@@ -123,6 +126,7 @@ describe('observeRepositoryState', () => {
     const state = await observeRepositoryState(root);
 
     expect(state.worktreeState).toBe('detached');
+    expect(state.snapshotReuseEligible).toBe(false);
     expect(state.headRevision).toBe('head-sha');
   });
 
@@ -132,6 +136,7 @@ describe('observeRepositoryState', () => {
     const state = await observeRepositoryState(root);
 
     expect(state.worktreeState).toBe('non-git');
+    expect(state.snapshotReuseEligible).toBe(false);
     expect(state.headRevision).toBeUndefined();
     expect(simpleGitMock).not.toHaveBeenCalled();
   });
@@ -144,6 +149,7 @@ describe('observeRepositoryState', () => {
       deleted: [],
       renamed: [{ from: 'old.txt', to: 'new.txt' }],
       conflicted: ['conflict.txt'],
+      ignored: [],
       entries: [
         { path: 'b.txt', index: 'M', workingTree: ' ' },
         { path: 'a.txt', index: 'M', workingTree: ' ' },
@@ -156,6 +162,60 @@ describe('observeRepositoryState', () => {
     };
 
     expect(createRepositoryStatusFingerprint(first)).toBe(createRepositoryStatusFingerprint(second));
+  });
+
+  it('fingerprints profile-visible ignored paths but excludes inventory-ignored paths', () => {
+    const clean: Omit<RepositoryStatus, 'fingerprint'> = {
+      staged: [],
+      modified: [],
+      untracked: [],
+      deleted: [],
+      renamed: [],
+      conflicted: [],
+      ignored: [],
+      entries: [],
+    };
+    const visibleIgnored = { ...clean, ignored: ['local.config'] };
+    const defaultIgnored = { ...clean, ignored: ['node_modules/'] };
+
+    expect(createRepositoryStatusFingerprint(visibleIgnored))
+      .not.toBe(createRepositoryStatusFingerprint(clean));
+    expect(createRepositoryStatusFingerprint(defaultIgnored))
+      .toBe(createRepositoryStatusFingerprint(clean));
+  });
+
+  it('disables snapshot reuse when Git ignores profile-visible paths', async () => {
+    const root = makeRoot();
+    statusMock.mockResolvedValue({ ...cleanStatus(), ignored: ['local.config'] });
+
+    const state = await observeRepositoryState(root);
+
+    expect(state.worktreeState).toBe('clean');
+    expect(state.snapshotReuseEligible).toBe(false);
+  });
+
+  it('allows ignored paths excluded by the repository inventory rules', async () => {
+    const root = makeRoot();
+    statusMock.mockResolvedValue({ ...cleanStatus(), ignored: ['node_modules/'] });
+
+    const state = await observeRepositoryState(root);
+
+    expect(state.snapshotReuseEligible).toBe(true);
+  });
+
+  it.each([
+    ['symlink', '120000'],
+    ['submodule', '160000'],
+    ['skip-worktree entry', '100644', 'S'],
+  ])('disables snapshot reuse for tracked %s inputs', async (_name, mode, tag = 'H') => {
+    const root = makeRoot();
+    rawMock.mockImplementation((args: string[]) => args[0] === 'ls-files'
+      ? `${tag} ${mode} ${'a'.repeat(40)} 0\tinput\0`
+      : 'refs/heads/main');
+
+    const state = await observeRepositoryState(root);
+
+    expect(state.snapshotReuseEligible).toBe(false);
   });
 
   it('does not classify an unexpected HEAD error as unborn', async () => {

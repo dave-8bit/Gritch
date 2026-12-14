@@ -4,7 +4,11 @@ import type { InventoryResult } from './types';
 import { resolveRepoRoot } from './root';
 
 import { buildFileInventory } from './inventory';
-import { loadDependencies, type DependencyIndex } from './dependencies';
+import {
+  loadDependencies,
+  type DependencyIndex,
+  type DependencyLoadResult,
+} from './dependencies';
 import { detectLanguages, type LanguageDetectionResult } from './language';
 import { detectFrameworksWithInventory, type FrameworkDetectionResult } from './framework';
 import { detectBuildToolsWithInventory, type BuildToolDetectionResult } from './buildTool';
@@ -17,6 +21,7 @@ import { detectOrmWithInventory, type OrmDetectionResult } from './database';
 import { detectArchitectureWithInventory, type ArchitectureDetectionResult } from './architecture';
 import { detectHealthWithInventory } from './health';
 import type { RepositoryHealthResult } from './types';
+import { analyzeApplication, type ApplicationAnalysis } from './application';
 
 
 export interface InventorySummary {
@@ -51,6 +56,7 @@ export interface RepositoryProfile {
   orm: OrmDetectionResult;
   architecture: import('./architecture').ArchitectureDetectionResult;
   health: RepositoryHealthResult;
+  application?: ApplicationAnalysis;
 }
 
 
@@ -74,28 +80,33 @@ function summarizeInventory(inv: InventoryResult): InventorySummary {
  *
  * No new detection logic lives here.
  */
-export function inspectRepository(rootPath?: string): RepositoryProfile {
+export function inspectRepository(
+  rootPath?: string,
+  dependencyInputs?: DependencyLoadResult,
+): RepositoryProfile {
   const startPath = rootPath ? path.resolve(rootPath) : process.cwd();
   const { root, evidence: rootEvidence } = resolveRepoRoot(startPath);
 
   const inv = buildFileInventory({ rootPath: root, maxDepth: 8, maxFiles: 100_000 });
+  const dependencies = dependencyInputs?.index ?? loadDependencies(root);
 
   return {
     root,
     rootEvidence,
     inventory: summarizeInventory(inv),
     languages: detectLanguages(root),
-    frameworks: detectFrameworksWithInventory(root, inv),
-    buildTools: detectBuildToolsWithInventory(root, inv),
-    packageManager: detectPackageManagerWithInventory(root, inv),
-    dependencies: loadDependencies(root),
-    testing: detectTestingFrameworksWithInventory(root, inv),
-    linting: detectLintingWithInventory(root, inv),
-    formatting: detectFormattingWithInventory(root, inv),
-    database: detectDatabaseWithInventory(root, inv),
-    orm: detectOrmWithInventory(root, inv),
+    frameworks: detectFrameworksWithInventory(root, inv, dependencies),
+    buildTools: detectBuildToolsWithInventory(root, inv, dependencies),
+    packageManager: detectPackageManagerWithInventory(root, inv, dependencies),
+    dependencies,
+    testing: detectTestingFrameworksWithInventory(root, inv, dependencies),
+    linting: detectLintingWithInventory(root, inv, dependencies),
+    formatting: detectFormattingWithInventory(root, inv, dependencies),
+    database: detectDatabaseWithInventory(root, inv, dependencies),
+    orm: detectOrmWithInventory(root, inv, dependencies),
     architecture: detectArchitectureWithInventory(root, inv),
     health: detectHealthWithInventory(root, inv),
+    application: analyzeApplication(root, inv),
   };
 
 }

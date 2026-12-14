@@ -4,11 +4,17 @@ import type { DependencyIndex } from './dependencies';
 import type { PackageManagerDetectionResult } from './packageManager';
 import type { RepositoryTree, RepositoryTreeNode } from './tree';
 import type { RepositoryCommit } from '../utils/git';
+import { confidenceLevel } from './evidence';
 
 function formatConfidence(confidence: number): string {
   if (!Number.isFinite(confidence) || confidence <= 0) return '0';
   // Deterministic: 2 decimals, no locale.
   return confidence.toFixed(2);
+}
+
+function formatConfidenceLabel(confidence: number): string {
+  if (!Number.isFinite(confidence) || confidence <= 0) return '0';
+  return `${confidence.toFixed(2)} (${confidenceLevel(confidence)} heuristic evidence)`;
 }
 
 function formatEvidence(evidence: string[] | undefined): string {
@@ -88,7 +94,7 @@ function formatDetectorSection(opts: {
   const sec = secondary ?? [];
   if (sec.length > 0) lines.push(`  Secondary: ${sec.join(', ')}`);
 
-  lines.push(`  Confidence: ${formatConfidence(confidence)}`);
+  lines.push(`  Confidence: ${formatConfidenceLabel(confidence)}`);
 
   const ev = evidence ?? [];
   if (ev.length > 0) {
@@ -204,6 +210,34 @@ export function formatRepositoryProfile(profile: RepositoryProfile): string {
     dependenciesSection.push(`    - Indexed ${depsCount} dependencies`);
   }
 
+  const applicationSection: string[] = [];
+  if (profile.application &&
+      (profile.application.purpose ||
+       profile.application.entryPoints.length ||
+       profile.application.relationships.length ||
+       profile.application.evidence.length)) {
+    applicationSection.push('Application');
+    applicationSection.push(
+      profile.application.purpose
+        ? `  Purpose: ${profile.application.purpose}`
+        : '  Purpose: Not detected',
+    );
+    applicationSection.push(
+      profile.application.entryPoints.length
+        ? `  Entry Points: ${profile.application.entryPoints.join(', ')}`
+        : '  Entry Points: Not detected',
+    );
+    applicationSection.push(
+      profile.application.relationships.length
+        ? `  Internal Relationships: ${profile.application.relationships.length}`
+        : '  Internal Relationships: Not detected',
+    );
+    if (profile.application.evidence.length) {
+      applicationSection.push('  Evidence:');
+      applicationSection.push(...profile.application.evidence.slice(0, 20).map((item) => `    - ${item}`));
+    }
+  }
+
   return [
     'Repository',
     `  Root: ${profile.root}`,
@@ -222,6 +256,7 @@ export function formatRepositoryProfile(profile: RepositoryProfile): string {
     formattingSection,
     databaseSection,
     ormSection,
+    applicationSection.join('\n'),
     dependenciesSection.join('\n'),
   ].filter(Boolean).join('\n');
 }
@@ -240,7 +275,7 @@ function formatDoctorDetector(
     lines.push(`    Primary: ${primary}`);
     if (secondary.length > 0) lines.push(`    Secondary: ${secondary.join(', ')}`);
   }
-  lines.push(`    Confidence: ${formatConfidence(confidence)}`);
+  lines.push(`    Confidence: ${formatConfidenceLabel(confidence)}`);
   lines.push('    Evidence:');
   const evidenceLines = evidence.filter(Boolean);
   lines.push(...(evidenceLines.length > 0 ? evidenceLines.map((item) => `      - ${item}`) : ['      - Not detected']));
@@ -310,6 +345,7 @@ export function formatDoctor(profile: RepositoryProfile): string {
     `  Root Evidence: ${profile.rootEvidence ?? 'Not detected'}`,
     '',
     'Health',
+    '  Scope: Repository asset completeness (not operational health)',
     `  Score: ${profile.health.score}`,
     `  Grade: ${profile.health.grade}`,
     `  Present: ${profile.health.present.length > 0 ? profile.health.present.join(', ') : 'None'}`,
@@ -323,7 +359,7 @@ export function formatDoctor(profile: RepositoryProfile): string {
     'Architecture',
     `  Monorepo: ${profile.architecture.monorepo ? 'Yes' : 'No'}`,
     `  Workspace Manager: ${profile.architecture.workspaceManager ?? 'Not detected'}`,
-    `  Confidence: ${formatConfidence(profile.architecture.confidence)}`,
+    `  Confidence: ${formatConfidenceLabel(profile.architecture.confidence)}`,
     `  Directories: ${directories.length > 0 ? directories.join(', ') : 'None'}`,
     '',
     ...dependencyLines,
@@ -341,7 +377,7 @@ export function formatArchitecture(architecture: ArchitectureDetectionResult): s
     'Architecture',
     `  Monorepo: ${architecture.monorepo ? 'Yes' : 'No'}`,
     `  Workspace Manager: ${architecture.workspaceManager ?? 'Not detected'}`,
-    `  Confidence: ${formatConfidence(architecture.confidence)}`,
+    `  Confidence: ${formatConfidenceLabel(architecture.confidence)}`,
     '  Evidence:',
   ];
 
@@ -373,6 +409,25 @@ export function formatDependencies(
   const developmentLines = development.length > 0
     ? development.map((dependency) => `    - ${dependency}`)
     : ['    None'];
+  const packageLines = dependencies.packages.some((pkg) => pkg.path !== '.')
+    ? [
+      '',
+      '  Packages:',
+      ...dependencies.packages.flatMap((pkg) => {
+        const label = pkg.name ? `${pkg.path} (${pkg.name})` : pkg.path;
+        const formatGroup = (group: Readonly<Record<string, string>>) =>
+          Object.entries(group)
+            .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+            .map(([name, version]) => `${name}@${version}`)
+            .join(', ') || 'None';
+        return [
+          `    - ${label}`,
+          `      Runtime: ${formatGroup(pkg.dependencies)}`,
+          `      Development: ${formatGroup(pkg.devDependencies)}`,
+        ];
+      }),
+    ]
+    : [];
 
   return [
     'Dependencies',
@@ -384,6 +439,7 @@ export function formatDependencies(
     ...runtimeLines,
     '  Development:',
     ...developmentLines,
+    ...packageLines,
   ].join('\n');
 }
 

@@ -17,47 +17,74 @@ import { doctorCommand } from './commands/doctor';
 import { treeCommand } from './commands/tree';
 import { historyCommand } from './commands/history';
 
+// The package manifest is the single source of truth for the CLI version.
+import packageManifest from '../package.json';
+
+const cliVersion = packageManifest.version;
+
 const program = new Command();
+
+program.addHelpText(
+  'after',
+  '\nExamples:\n' +
+  '  gritch commit\n' +
+  '  gritch review --language typescript\n' +
+  '  gritch changelog <from-ref> <to-ref> --overwrite\n' +
+  '  gritch inspect .\n',
+);
 
 
 program
   .name('gritch')
-  .version('1.0.0')
-  .description('AI-powered Git assistant CLI');
+  .version(cliVersion)
+  .description('AI-powered Git assistant CLI')
+  .option('--quiet', 'Suppress progress and nonessential output')
+  .option('--verbose', 'Show additional operational diagnostics');
+
+const quiet = process.argv.includes('--quiet');
+const verbose = process.argv.includes('--verbose');
+if (quiet) process.env.GRITCH_QUIET = '1';
+if (verbose) process.env.GRITCH_VERBOSE = '1';
 
 
 program
   .command('commit')
   .description('Generate an AI commit message from staged changes')
-  .action(() => {
-    void commitCommand();
+  .addHelpText('after', '\nBehavior:\n  Reads only staged changes and asks before creating the commit.\n  Canceling leaves the staged changes untouched.\n\nExample:\n  gritch commit')
+  .action(async () => {
+    await commitCommand();
   });
 
 program
   .command('review')
   .description('Review staged changes before pushing')
   .option('--language <lang>', 'Programming language of the code', 'typescript')
-  .action((options: { language: string }) => {
-    void reviewCommand(options.language);
+  .addHelpText('after', '\nBehavior:\n  Reviews staged evidence and exits with a nonzero status for an invalid or failed review.\n\nExamples:\n  gritch review\n  gritch review --language typescript')
+  .action(async (options: { language: string }) => {
+    await reviewCommand(options.language);
   });
 
 program
   .command('changelog <from> <to>')
-  .description('Generate a changelog between two git ref or tags')
-  .action((from: string, to: string) => {
-    void changelogCommand(from, to);
+  .description('Generate a changelog between two git refs or tags')
+  .option('--overwrite', 'Overwrite an existing CHANGELOG.md instead of refusing', false)
+  .addHelpText('after', '\nBehavior:\n  Writes CHANGELOG.md at the resolved repository root.\n  Refuses to overwrite an existing file unless --overwrite is supplied.\n\nExample:\n  gritch changelog <from-ref> <to-ref> --overwrite')
+  .action(async (from: string, to: string, options: { overwrite?: boolean }) => {
+    await changelogCommand(from, to, { overwrite: options.overwrite === true });
   });
 
 program
   .command('explain <hash>')
   .description('Explain what a commit did in plain English')
-  .action((hash: string) => {
-    void explainCommand(hash);
+  .addHelpText('after', '\nArguments:\n  hash  Commit revision to explain (for example HEAD or a commit SHA)\n\nExample:\n  gritch explain HEAD')
+  .action(async (hash: string) => {
+    await explainCommand(hash);
   });
 
 program
   .command('inspect [rootPath]')
   .description('Inspect a repository and print detected technologies')
+  .addHelpText('after', '\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch inspect .')
   .action(async (rootPath: string | undefined) => {
     await inspectCommand(rootPath);
   });
@@ -65,6 +92,7 @@ program
 program
   .command('context [rootPath]')
   .description('Show deterministic repository engineering context')
+  .addHelpText('after', '\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch context .')
   .action(async (rootPath: string | undefined) => {
     await contextCommand(rootPath);
   });
@@ -72,6 +100,7 @@ program
 program
   .command('architecture [rootPath]')
   .description('Show detected repository architecture')
+  .addHelpText('after', '\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch architecture .')
   .action(async (rootPath: string | undefined) => {
     await architectureCommand(rootPath);
   });
@@ -79,6 +108,7 @@ program
 program
   .command('dependencies [rootPath]')
   .description('Show repository dependencies')
+  .addHelpText('after', '\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch dependencies .')
   .action(async (rootPath: string | undefined) => {
     await dependenciesCommand(rootPath);
   });
@@ -86,6 +116,7 @@ program
 program
   .command('stats [rootPath]')
   .description('Show deterministic repository statistics')
+  .addHelpText('after', '\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch stats .')
   .action(async (rootPath: string | undefined) => {
     await statsCommand(rootPath);
   });
@@ -93,6 +124,7 @@ program
 program
   .command('doctor [rootPath]')
   .description('Show deterministic repository health and detected tooling')
+  .addHelpText('after', '\nBehavior:\n  Reports repository asset completeness and detected tooling, not operational health.\n\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch doctor .')
   .action(async (rootPath: string | undefined) => {
     await doctorCommand(rootPath);
   });
@@ -100,6 +132,7 @@ program
 program
   .command('tree [rootPath]')
   .description('Show the deterministic repository file tree')
+  .addHelpText('after', '\nBehavior:\n  Applies repository exclusions and prints at most three directory levels.\n\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch tree .')
   .action((rootPath: string | undefined) => {
     treeCommand(rootPath);
   });
@@ -107,8 +140,9 @@ program
 program
   .command('history [rootPath]')
   .description('Show recent repository commit history')
-  .action((rootPath: string | undefined) => {
-    void historyCommand(rootPath);
+  .addHelpText('after', '\nBehavior:\n  Lists the ten most recent commits.\n\nArguments:\n  rootPath  Repository or nested directory to inspect (default: current directory)\n\nExample:\n  gritch history .')
+  .action(async (rootPath: string | undefined) => {
+    await historyCommand(rootPath);
   });
 
 void program.parseAsync(process.argv).catch((error: unknown) => {
@@ -118,10 +152,12 @@ void program.parseAsync(process.argv).catch((error: unknown) => {
 
 
 if (process.argv.slice(2).length === 0) {
+  if (process.env.GRITCH_QUIET === '1') {
+  } else {
   // Welcome banner (when running without a subcommand)
   console.log('');
-  console.log(chalk.bold.cyan('⚡ gritch v1.0.0'));
-  console.log(chalk.dim('AI-powered Git assistant — powered by Groq'));
+  console.log(chalk.bold.cyan(`⚡ gritch v${cliVersion}`));
+  console.log(chalk.dim('AI-powered Git assistant CLI — provider-agnostic AI for Git'));
   console.log('');
 
   console.log(chalk.bold.white('Commands:'));
@@ -140,4 +176,5 @@ if (process.argv.slice(2).length === 0) {
 
   console.log('');
   console.log(chalk.dim('Run gritch --help for more info'));
+}
 }

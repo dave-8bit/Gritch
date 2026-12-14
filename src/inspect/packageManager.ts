@@ -2,7 +2,8 @@ import path from 'path';
 import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
 import { fileExists, normalizeToPosix } from './fs';
-import { loadDependencies } from './dependencies';
+import { loadDependencies, type DependencyIndex } from './dependencies';
+import { computeHeuristicConfidence } from './evidence';
 
 export type DetectedPackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun' | 'unknown';
 
@@ -52,6 +53,7 @@ export function detectPackageManager(rootPath?: string): PackageManagerDetection
 export function detectPackageManagerWithInventory(
   rootPath: string,
   inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
 ): PackageManagerDetectionResult {
   const invPaths = new Set(inv.files.map((f) => normalizeToPosix(f.path)));
   const evidence: string[] = [];
@@ -63,7 +65,7 @@ export function detectPackageManagerWithInventory(
   };
 
   // package.json "packageManager" field (via the shared dependency index)
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
   if (deps.packageManager) {
     const manager = parsePackageManagerField(deps.packageManager);
     if (manager) {
@@ -90,11 +92,9 @@ export function detectPackageManagerWithInventory(
     };
   }
 
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  const ratio = total > 0 ? scored[0].score / total : 0;
-  const second = scored[1]?.score ?? 0;
-  const closenessPenalty = second > 0 && (scored[0].score - second) / scored[0].score < 0.2 ? 0.12 : 0;
-  const confidence = Math.max(0, Math.min(1, ratio - closenessPenalty));
+  const confidence = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   return {
     detected: scored[0].manager,

@@ -12,6 +12,8 @@ export const DEFAULT_BASE_DELAY_MS = 100;
 export const DEFAULT_MAX_DELAY_MS = 1_000;
 
 export interface RetryOptions {
+  /** Called before a retry delay, without exposing request or credential data. */
+  onRetry?: (attempt: number, delayMs: number, error: unknown) => void;
   /**
    * Maximum number of attempts, **including** the first try.
    * Default: {@link DEFAULT_MAX_ATTEMPTS} (3 => 1 initial + 2 retries).
@@ -186,6 +188,7 @@ export async function withRetry<T>(
   const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
   const sleep = options.sleep ?? defaultSleep;
   const isRetryable = options.isRetryable ?? isRetriableError;
+  const onRetry = options.onRetry;
 
   let lastError: unknown;
 
@@ -204,6 +207,7 @@ export async function withRetry<T>(
       }
 
       const delay = computeBackoffDelay(attempt - 1, baseDelayMs, maxDelayMs);
+      onRetry?.(attempt + 1, delay, error);
       await sleep(delay);
     }
   }

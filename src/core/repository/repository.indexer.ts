@@ -6,6 +6,7 @@ import {
   type RepositoryFileRecord,
 } from './repository.file-index';
 import { SqliteRepositoryFileIndexPersistence } from '../storage/sqlite.repository-file-index';
+import { compareStrings } from '../../inspect/fs';
 
 export interface RepositoryIndexerDependencies {
   persistence: RepositoryFileIndexPersistence;

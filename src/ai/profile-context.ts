@@ -103,9 +103,22 @@ export function buildRepositoryContext(profile: RepositoryProfile): string {
     lines.push(`  Architecture: ${label}`);
   }
 
-  // Health — always shown (deterministic, file-presence based)
+  if (profile.application?.purpose) {
+    lines.push(`  Application Purpose: ${profile.application.purpose}`);
+  }
+
+  if (profile.application?.entryPoints.length) {
+    lines.push(`  Entry Points: ${profile.application.entryPoints.slice(0, 10).join(', ')}`);
+  }
+
+  if (profile.application?.relationships.length) {
+    const relationshipCount = profile.application.relationships.length;
+    lines.push(`  Internal Module Relationships: ${relationshipCount} evidenced import/require link${relationshipCount === 1 ? '' : 's'}`);
+  }
+
+  // Asset completeness — always shown, not as operational health.
   const gradeText = `${profile.health.grade} (${profile.health.score}/100)`;
-  lines.push(`  Health: ${gradeText}`);
+  lines.push(`  Asset Completeness: ${gradeText}`);
 
   return lines.length > 0 ? lines.join('\n') : '';
 }

@@ -11,5 +11,6 @@ export async function historyCommand(rootPath?: string): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     printError(message);
+    process.exitCode = 1;
   }
 }

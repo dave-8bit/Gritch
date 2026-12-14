@@ -4,6 +4,7 @@ import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
 import { fileExists } from './fs';
 import { loadDependencies, type DependencyIndex } from './dependencies';
+import { computeHeuristicConfidence } from './evidence';
 
 export type FrameworkCategory = 'frontend' | 'backend' | 'fullstack';
 
@@ -206,14 +207,7 @@ function categorize(detected: Set<FrameworkId>): FrameworkCategory {
   return 'frontend';
 }
 
-function computeConfidence(scored: Score[]): number {
-  if (scored.length === 0) return 0;
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  const ratio = total > 0 ? scored[0].score / total : 0;
-  const second = scored[1]?.score ?? 0;
-  const closenessPenalty = second > 0 && (scored[0].score - second) / scored[0].score < 0.2 ? 0.12 : 0;
-  return Math.max(0, Math.min(1, ratio - closenessPenalty));
-}
+// computeConfidence is provided by src/inspect/evidence.ts.
 
 export function detectFrameworks(rootPath?: string): FrameworkDetectionResult {
   const resolvedRoot = rootPath ? path.resolve(rootPath) : process.cwd();
@@ -221,11 +215,15 @@ export function detectFrameworks(rootPath?: string): FrameworkDetectionResult {
   return detectFrameworksWithInventory(resolvedRoot, inv);
 }
 
-export function detectFrameworksWithInventory(rootPath: string, inv: InventoryResult): FrameworkDetectionResult {
+export function detectFrameworksWithInventory(
+  rootPath: string,
+  inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
+): FrameworkDetectionResult {
   const invPaths = normalizeInventoryPaths(inv);
   const configEvidence: string[] = [];
 
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
 
   const scores = new Map<Exclude<FrameworkId, 'unknown'>, number>();
 
@@ -273,9 +271,8 @@ export function detectFrameworksWithInventory(rootPath: string, inv: InventoryRe
     if (rule.entryFiles) {
       for (const ef of rule.entryFiles) {
         const efPosix = toPosix(ef);
-        if (invPaths.has(efPosix) || fileExists(path.join(rootPath, efPosix))) {
+        if (matched && (invPaths.has(efPosix) || fileExists(path.join(rootPath, efPosix)))) {
           bump(rule.id, rule.weight * 0.35, `entry file: ${ef}`);
-          matched = true;
         }
       }
     }
@@ -302,7 +299,7 @@ export function detectFrameworksWithInventory(rootPath: string, inv: InventoryRe
   const secondary = scored.filter((s) => s.fw !== primary).slice(0, 4).map((s) => s.fw);
 
   const category = categorize(new Set<FrameworkId>(detected));
-  const confidence = computeConfidence(scored);
+  const confidence = computeHeuristicConfidence(scored);
 
   return {
     primary,

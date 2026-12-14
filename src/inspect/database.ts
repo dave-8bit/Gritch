@@ -4,6 +4,7 @@ import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
 import { fileExists, normalizeToPosix } from './fs';
 import { loadDependencies, type DependencyIndex } from './dependencies';
+import { computeHeuristicConfidence } from './evidence';
 
 
 export type DatabaseId =
@@ -64,17 +65,7 @@ function hasConfigFile(invPaths: Set<string>, rootPath: string, rel: string): bo
   return fileExists(path.join(rootPath, p));
 }
 
-function computeConfidence(scored: Array<{ tool: string; score: number }>): number {
-  if (scored.length === 0) return 0;
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  if (total <= 0) return 0;
-
-  const primary = scored[0];
-  const ratio = primary.score / total;
-  const second = scored[1]?.score ?? 0;
-  const closenessPenalty = second > 0 && (primary.score - second) / primary.score < 0.2 ? 0.12 : 0;
-  return Math.max(0, Math.min(1, ratio - closenessPenalty));
-}
+// computeConfidence is provided by src/inspect/evidence.ts.
 
 function toSecondary<T extends string>(primary: string | undefined, scored: Array<{ tool: T; score: number }>): T[] {
   if (!primary) return [];
@@ -114,12 +105,13 @@ export function detectDatabase(rootPath?: string): DatabaseDetectionResult {
 export function detectDatabaseWithInventory(
   rootPath: string,
   inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
 ): DatabaseDetectionResult {
 
   const invPaths = normalizeInventoryPaths(inv);
   void invPaths; // config files not used for DB detector in this phase.
 
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
 
   const scores = new Map<DatabaseId, number>();
   const evidence: string[] = [];
@@ -151,7 +143,9 @@ export function detectDatabaseWithInventory(
 
   const primary = scored[0].tool;
   const secondary = toSecondary(primary, scored);
-  const confidence = computeConfidence(scored as Array<{ tool: string; score: number }>);
+  const confidence = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   return {
     primary,
@@ -231,9 +225,10 @@ export function detectOrmWithInventory(
 
   rootPath: string,
   inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
 ): OrmDetectionResult {
   const invPaths = normalizeInventoryPaths(inv);
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
 
   const scores = new Map<OrmId, number>();
   const evidence: string[] = [];
@@ -271,7 +266,9 @@ export function detectOrmWithInventory(
 
   const primary = scored[0].tool;
   const secondary = toSecondary(primary, scored);
-  const confidence = computeConfidence(scored as Array<{ tool: string; score: number }>);
+  const confidence = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   return {
     primary,

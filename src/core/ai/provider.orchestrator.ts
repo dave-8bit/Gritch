@@ -2,6 +2,7 @@ import type { AIProvider } from './ai.provider';
 import type { AIRequest, AIResponse } from './ai.types';
 import { getActiveProviderId, getProviderById, type ProviderId, SUPPORTED_PROVIDERS } from './provider.registry';
 import { withRetry, isRetriableError, type RetryOptions } from './helpers/retry';
+import { ProviderError } from './helpers/provider-error';
 
 /**
  * Error classification for fallback decisions.
@@ -13,6 +14,13 @@ import { withRetry, isRetriableError, type RetryOptions } from './helpers/retry'
  */
 function isFallbackWorthyError(error: unknown): boolean {
   return isRetriableError(error);
+}
+
+function isMissingApiKeyError(error: unknown): boolean {
+  if (error instanceof ProviderError) {
+    return error.errorCode === 'missing_api_key';
+  }
+  return error instanceof Error && /\bmissing\s+[A-Z0-9_]*API_KEY\b/i.test(error.message);
 }
 
 /**
@@ -56,22 +64,41 @@ export async function chatWithFallback(
 
     attempted.add(providerId);
     const provider = getProviderById(providerId);
+    if (process.env.GRITCH_VERBOSE === '1') {
+      console.log(`Provider: attempting ${providerId}`);
+    }
 
     try {
       const response = await withRetry(
         () => provider.chat(request),
-        retryOptions,
+        {
+          ...retryOptions,
+          onRetry: (attempt, delayMs, error) => {
+            retryOptions?.onRetry?.(attempt, delayMs, error);
+            if (process.env.GRITCH_VERBOSE === '1') {
+              console.log(`Retry: ${providerId}, attempt ${attempt}, backoff ${delayMs}ms`);
+            }
+          },
+        },
       );
 
       // If this isn't the preferred provider, notify user
       if (providerId !== preferredProviderId) {
-        console.warn(`⚠ ${preferredProviderId} unavailable — switching to ${providerId}...`);
+        if (process.env.GRITCH_QUIET !== '1') {
+          console.warn(`⚠ ${preferredProviderId} unavailable — switching to ${providerId}...`);
+        }
       }
 
       return response;
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       errors.push({ provider: providerId, error: err });
+
+      // A missing credential makes this provider unavailable, but should not
+      // prevent later providers from being considered.
+      if (isMissingApiKeyError(error)) {
+        continue;
+      }
 
       // If error is not fallback-worthy (auth/config errors), fail immediately
       // These are configuration problems that should be reported, not hidden by fallback

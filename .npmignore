@@ -20,5 +20,11 @@ TODO.md
 # Environment
 .env
 .env.*
+!.env.example
 
 *.map
+
+# Local tooling / repo metadata
+.git/
+.gritch/
+.kilo/

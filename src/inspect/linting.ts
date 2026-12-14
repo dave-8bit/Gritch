@@ -4,6 +4,7 @@ import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
 import { fileExists, normalizeToPosix } from './fs';
 import { loadDependencies, type DependencyIndex } from './dependencies';
+import { computeHeuristicConfidence } from './evidence';
 
 export type LintingId = 'ESLint' | 'Biome' | 'Oxlint' | 'TSLint';
 export type FormattingId = 'Prettier' | 'Biome' | 'dprint';
@@ -59,17 +60,7 @@ function hasConfigFile(invPaths: Set<string>, rootPath: string, rel: string): bo
   return fileExists(path.join(rootPath, p));
 }
 
-function computeConfidence(scored: Array<{ tool: string; score: number }>): number {
-  if (scored.length === 0) return 0;
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  if (total <= 0) return 0;
-
-  const primary = scored[0];
-  const ratio = primary.score / total;
-  const second = scored[1]?.score ?? 0;
-  const closenessPenalty = second > 0 && (primary.score - second) / primary.score < 0.2 ? 0.12 : 0;
-  return Math.max(0, Math.min(1, ratio - closenessPenalty));
-}
+// computeConfidence is provided by src/inspect/evidence.ts.
 
 const LINTING_RULES: Rule<LintingId>[] = [
   {
@@ -146,9 +137,13 @@ export function detectLinting(rootPath?: string): LintingDetectionResult {
   return detectLintingWithInventory(resolvedRoot, inv);
 }
 
-export function detectLintingWithInventory(rootPath: string, inv: InventoryResult): LintingDetectionResult {
+export function detectLintingWithInventory(
+  rootPath: string,
+  inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
+): LintingDetectionResult {
   const invPaths = normalizeInventoryPaths(inv);
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
 
   const scores = new Map<LintingId, number>();
   const evidence: string[] = [];
@@ -188,7 +183,9 @@ export function detectLintingWithInventory(rootPath: string, inv: InventoryResul
   const detected = scored.filter((s) => s.score >= scored[0].score * 0.55).map((s) => s.tool);
   const secondary = detected.length > 1 ? detected.filter((t) => t !== primary).slice(0, 4) : [];
 
-  const confidence = computeConfidence(scored);
+  const confidence = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   return {
     primary,
@@ -204,9 +201,13 @@ export function detectFormatting(rootPath?: string): FormattingDetectionResult {
   return detectFormattingWithInventory(resolvedRoot, inv);
 }
 
-export function detectFormattingWithInventory(rootPath: string, inv: InventoryResult): FormattingDetectionResult {
+export function detectFormattingWithInventory(
+  rootPath: string,
+  inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
+): FormattingDetectionResult {
   const invPaths = normalizeInventoryPaths(inv);
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
 
   const scores = new Map<FormattingId, number>();
   const evidence: string[] = [];
@@ -246,7 +247,9 @@ export function detectFormattingWithInventory(rootPath: string, inv: InventoryRe
   const detected = scored.filter((s) => s.score >= scored[0].score * 0.55).map((s) => s.tool);
   const secondary = detected.length > 1 ? detected.filter((t) => t !== primary).slice(0, 4) : [];
 
-  const confidence = computeConfidence(scored);
+  const confidence = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   return {
     primary,

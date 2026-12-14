@@ -4,6 +4,7 @@ import type { InventoryResult } from './types';
 import { buildFileInventory } from './inventory';
 import { fileExists, normalizeToPosix } from './fs';
 import { loadDependencies, hasDependency, type DependencyIndex } from './dependencies';
+import { computeHeuristicConfidence } from './evidence';
 
 export type BuildToolId =
   | 'Vite'
@@ -58,7 +59,9 @@ function scoreFromScripts(scripts: Record<string, string> | undefined, rule: Rul
     const hay = `${name} ${cmd}`.toLowerCase();
     for (const s of rule.scripts) {
       const needle = s.toLowerCase();
-      if (hay.includes(needle)) {
+      const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const exactToolCommand = new RegExp(`(?:^|[^a-z0-9_-])${escaped}(?:[^a-z0-9_-]|$)`, 'i');
+      if (exactToolCommand.test(hay)) {
         score += rule.weights.script;
         if (hits.length < 10) hits.push(`script: ${name} contains ${s}`);
       }
@@ -92,17 +95,7 @@ function scoreFromConfigFiles(
   return { score, hits };
 }
 
-function computeConfidence(scored: Array<{ tool: BuildToolId; score: number }>): number {
-  if (scored.length === 0) return 0;
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  if (total <= 0) return 0;
-
-  const primary = scored[0];
-  const ratio = primary.score / total;
-  const second = scored[1]?.score ?? 0;
-  const closenessPenalty = second > 0 && (primary.score - second) / primary.score < 0.2 ? 0.12 : 0;
-  return Math.max(0, Math.min(1, ratio - closenessPenalty));
-}
+// computeConfidence is provided by src/inspect/evidence.ts.
 
 const RULES: Rule[] = [
   {
@@ -190,11 +183,15 @@ export function detectBuildTools(rootPath?: string): BuildToolDetectionResult {
   return detectBuildToolsWithInventory(resolvedRoot, inv);
 }
 
-export function detectBuildToolsWithInventory(rootPath: string, inv: InventoryResult): BuildToolDetectionResult {
+export function detectBuildToolsWithInventory(
+  rootPath: string,
+  inv: InventoryResult,
+  dependencyIndex?: DependencyIndex,
+): BuildToolDetectionResult {
   const invPaths = normalizeInventoryPaths(inv);
   const configEvidence: string[] = [];
 
-  const deps = loadDependencies(rootPath);
+  const deps = dependencyIndex ?? loadDependencies(rootPath);
   const scripts = deps.scripts;
 
   const scores = new Map<BuildToolId, number>();
@@ -243,7 +240,7 @@ export function detectBuildToolsWithInventory(rootPath: string, inv: InventoryRe
   const detected = positive.filter((s) => s.score >= positive[0].score * 0.55).map((s) => s.tool);
   const secondary = positive.filter((s) => s.tool !== primary).slice(0, 4).map((s) => s.tool);
 
-  const confidence = computeConfidence(scored);
+  const confidence = computeHeuristicConfidence(scored.map((s) => ({ score: s.score })));
 
   // Evidence must correspond to actual evidence bumps.
   return {

@@ -94,11 +94,16 @@ export function reviewSystemPrompt(): string {
  * rendering plus short framing rules. All substance comes from the context
  * object; this function adds no facts of its own.
  */
-export function reviewUserPrompt(context: ChangeContext): string {
+export function reviewUserPrompt(context: ChangeContext, language?: string): string {
+  const languageLine = language?.trim()
+    ? `- The caller identified the primary language as \`${language.trim()}\`; use this only to interpret syntax and conventions.`
+    : '- No primary language override was provided; infer language only from supplied evidence.';
+
   return [
     'Review the staged change described by the evidence below.',
     '',
     'How to read this evidence:',
+    languageLine,
     '- The "Changed files" section is the authoritative list of what changed.',
     '- "File contents supplied to the reviewer" lists everything you actually saw; anything else was not examined.',
     '- Sections or entries marked unavailable, truncated, or not supplied were not examined; do not draw conclusions from them.',

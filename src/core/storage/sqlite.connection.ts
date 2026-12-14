@@ -19,6 +19,9 @@ export function openRepositoryDatabase(repositoryRoot: string): Database.Databas
     const database = new Database(databasePath);
     database.pragma('journal_mode = WAL');
     database.pragma('synchronous = NORMAL');
+    // Busy timeout makes concurrent readers/writers wait instead of immediately
+    // failing with SQLITE_BUSY when the WAL database is contended.
+    database.pragma('busy_timeout = 5000');
     return database;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

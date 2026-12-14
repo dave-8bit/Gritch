@@ -51,10 +51,11 @@ export async function reviewCommand(_language = 'typescript'): Promise<void> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       printError(message);
+      process.exitCode = 1;
       return;
     }
 
-    spinner.text = 'Collecting staged-change evidence…';
+    spinner.text = 'Collecting staged change evidence…';
     spinner.start();
 
     let context: Awaited<ReturnType<typeof composeChangeContext>>;
@@ -67,16 +68,26 @@ export async function reviewCommand(_language = 'typescript'): Promise<void> {
       spinner.fail();
       const message = err instanceof Error ? err.message : String(err);
       printError(message);
+      process.exitCode = 1;
       return;
     }
 
     spinner.text = 'Reviewing your code with AI…';
-    const response = await AIService.chatWithFallback(
-      buildAIRequest({
-        systemPrompt: reviewSystemPrompt(),
-        userPrompt: reviewUserPrompt(context),
-      }),
-    );
+    let response;
+    try {
+      response = await AIService.chatWithFallback(
+        buildAIRequest({
+          systemPrompt: reviewSystemPrompt(),
+          userPrompt: reviewUserPrompt(context, _language),
+        }),
+      );
+    } catch (err) {
+      spinner.fail();
+      const message = err instanceof Error ? err.message : String(err);
+      printError(message);
+      process.exitCode = 1;
+      return;
+    }
 
     spinner.succeed();
 
@@ -84,6 +95,7 @@ export async function reviewCommand(_language = 'typescript'): Promise<void> {
     // not a valid final result.
     if (isReviewResponseIncomplete(response)) {
       printError(`${REVIEW_TRUNCATED_MESSAGE} The review is incomplete and was not evaluated.`);
+      process.exitCode = 1;
       return;
     }
 
@@ -92,6 +104,7 @@ export async function reviewCommand(_language = 'typescript'): Promise<void> {
     const validation = parseReviewResult(response.content);
     if (!validation.ok) {
       printError(`AI returned an invalid review response: ${validation.error}`);
+      process.exitCode = 1;
       return;
     }
 
@@ -130,10 +143,11 @@ export async function reviewCommand(_language = 'typescript'): Promise<void> {
       printSuccess('Review passed!');
     } else {
       printWarning('Review did not pass. Please address critical issues before pushing.');
+      process.exitCode = 1;
     }
   } catch (err) {
-    spinner.stop();
     const message = err instanceof Error ? err.message : String(err);
     printError(message);
+    process.exitCode = 1;
   }
 }

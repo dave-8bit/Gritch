@@ -7,6 +7,7 @@ describe('inspect/ignore', () => {
     expect(shouldIgnorePath('node_modules/pkg/index.js', defaultIgnoreRules)).toBe(true);
     expect(shouldIgnorePath('src/.next/build/whatever.js', defaultIgnoreRules)).toBe(true);
     expect(shouldIgnorePath('.git/config', defaultIgnoreRules)).toBe(true);
+    expect(shouldIgnorePath('.andromity/crons.json', defaultIgnoreRules)).toBe(true);
   });
 
   it('does not ignore non-ignored paths', () => {

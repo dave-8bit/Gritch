@@ -5,6 +5,7 @@ import type { AIRequest, AIResponse } from '../../core/ai/ai.types';
 import { requireApiKey } from '../../core/ai/helpers/api-key';
 import { assembleAIResponse, buildProviderMetadata, normalizeUsage } from '../../core/ai/helpers/response';
 import { throwFetchHttpError } from '../../core/ai/helpers/http-error';
+import { fetchWithTimeout } from '../../core/ai/helpers/http-timeout';
 import { createNetworkError, createTimeoutError } from '../../core/ai/helpers/provider-error';
 import { withResponseTiming } from '../../core/ai/helpers/response-timing';
 import {
@@ -51,7 +52,7 @@ export class GeminiProvider implements AIProvider {
 
     try {
       return await withResponseTiming(async () => {
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

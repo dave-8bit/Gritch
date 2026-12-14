@@ -38,6 +38,20 @@ describe('inspect/framework', () => {
     expect(res.category).toBe('backend');
   });
 
+  it('detects framework dependencies declared only in a workspace package', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-fw-workspace-'));
+    setupBasePkg(root, { name: 'workspace-root', workspaces: ['apps/*'] });
+    writeFile(
+      path.join(root, 'apps', 'web', 'package.json'),
+      JSON.stringify({ name: 'web', dependencies: { next: '^14.0.0' } }),
+    );
+
+    const res = detectFrameworks(root);
+
+    expect(res.primary).toBe('Next.js');
+    expect(res.evidence).toContain('package.json dep: next');
+  });
+
   it('detects frontend + backend as fullstack (React + Express)', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-fw-'));
     setupBasePkg(root, {

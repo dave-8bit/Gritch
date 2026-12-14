@@ -5,7 +5,7 @@ import { buildAIRequest } from '../core/ai/ai.request-builder';
 import { explainSystemPrompt, explainUserPrompt } from '../ai/prompts';
 import { getRepositoryContext } from '../ai/get-repository-context';
 
-import { getCommitDiff, validateRepo } from '../utils/git';
+import { getCommitDiff, trimDiff, validateRepo } from '../utils/git';
 import { spinner, printError, printHeader, printInfo, printDivider } from '../utils/display';
 
 export async function explainCommand(hash: string): Promise<void> {
@@ -15,6 +15,7 @@ export async function explainCommand(hash: string): Promise<void> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       printError(message);
+      process.exitCode = 1;
       return;
     }
 
@@ -28,18 +29,28 @@ export async function explainCommand(hash: string): Promise<void> {
       spinner.fail();
       const message = err instanceof Error ? err.message : String(err);
       printError(message);
+      process.exitCode = 1;
       return;
     }
 
     const repoContext = getRepositoryContext();
 
     spinner.text = 'Analysing commit with AI…';
-    const response = await AIService.chatWithFallback(
-      buildAIRequest({
-        systemPrompt: explainSystemPrompt(),
-        userPrompt: explainUserPrompt(diff, hash, repoContext),
-      })
-    );
+    let response;
+    try {
+      response = await AIService.chatWithFallback(
+        buildAIRequest({
+          systemPrompt: explainSystemPrompt(),
+          userPrompt: explainUserPrompt(trimDiff(diff), hash, repoContext),
+        })
+      );
+    } catch (err) {
+      spinner.fail();
+      const message = err instanceof Error ? err.message : String(err);
+      printError(message);
+      process.exitCode = 1;
+      return;
+    }
 
     const explanation = response.content;
 
@@ -54,6 +65,6 @@ export async function explainCommand(hash: string): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     printError(message);
+    process.exitCode = 1;
   }
 }
-

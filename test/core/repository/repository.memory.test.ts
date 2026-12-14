@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   InvalidRepositoryCacheError,
@@ -15,6 +18,7 @@ import {
   RepositoryMemoryCoordinator,
   type RepositoryMemoryOptions,
 } from '../../../src/core/repository/repository.memory';
+import type { DependencyLoadResult, PreparedDependencyInputs } from '../../../src/inspect/dependencies';
 import type { RepositoryProfile } from '../../../src/inspect/profile';
 
 function makeIdentity(root = '/repo'): RepositoryIdentity {
@@ -22,7 +26,21 @@ function makeIdentity(root = '/repo'): RepositoryIdentity {
 }
 
 function makeProfile(root = '/repo'): RepositoryProfile {
-  return { root } as RepositoryProfile;
+  return {
+    root,
+    architecture: {
+      directories: {
+        apps: false,
+        packages: false,
+        libs: false,
+        services: false,
+        frontend: false,
+        backend: false,
+        api: false,
+        functions: false,
+      },
+    },
+  } as RepositoryProfile;
 }
 
 function makeState(overrides: Partial<RepositoryState> = {}): RepositoryState {
@@ -37,10 +55,12 @@ function makeState(overrides: Partial<RepositoryState> = {}): RepositoryState {
       deleted: [],
       renamed: [],
       conflicted: [],
+      ignored: [],
       entries: [],
       fingerprint: 'clean-fingerprint',
     },
     inspectionVersion: CURRENT_INSPECTION_VERSION,
+    snapshotReuseEligible: true,
     ...overrides,
   };
 }
@@ -49,6 +69,7 @@ function makeSnapshot(overrides: Partial<RepositorySnapshot> = {}): RepositorySn
   return {
     identity: makeIdentity(),
     sourceRevision: 'head-a',
+    dependencyInputFingerprint: 'dependency-inputs-a',
     repositoryState: {
       headRevision: 'head-a',
       worktreeState: 'clean',
@@ -88,10 +109,28 @@ function setup(overrides: Partial<RepositoryMemoryOptions> = {}) {
   const persistence = new FakePersistence();
   const profile = makeProfile();
   let inspections = 0;
+  let dependencyLoads = 0;
+  const dependencyInputs: DependencyLoadResult = {
+    index: {
+      dependencies: {},
+      devDependencies: {},
+      all: new Set<string>(),
+      packages: [],
+    },
+    inputFingerprint: 'dependency-inputs-a',
+  };
+  const preparedDependencyInputs: PreparedDependencyInputs = {
+    inputFingerprint: dependencyInputs.inputFingerprint,
+    load: () => {
+      dependencyLoads += 1;
+      return dependencyInputs;
+    },
+  };
   const options: RepositoryMemoryOptions = {
     persistence,
     resolveIdentity: () => makeIdentity(),
     observeState: async () => makeState(),
+    prepareDependencyInputs: () => preparedDependencyInputs,
     inspect: () => {
       inspections += 1;
       return profile;
@@ -103,6 +142,9 @@ function setup(overrides: Partial<RepositoryMemoryOptions> = {}) {
     memory: new RepositoryMemoryCoordinator(options),
     persistence,
     profile,
+    get dependencyLoads() {
+      return dependencyLoads;
+    },
     get inspections() {
       return inspections;
     },
@@ -134,6 +176,7 @@ describe('RepositoryMemoryCoordinator', () => {
 
     await expect(setupState.memory.getSnapshot('/input')).resolves.toBe(snapshot);
     expect(setupState.inspections).toBe(0);
+      expect(setupState.dependencyLoads).toBe(0);
     expect(setupState.persistence.saved).toHaveLength(0);
   });
 
@@ -158,6 +201,30 @@ describe('RepositoryMemoryCoordinator', () => {
     });
   });
 
+  it('refreshes a cache when dependency manifest inputs change', async () => {
+    const setupState = setup({
+      prepareDependencyInputs: () => ({
+        inputFingerprint: 'dependency-inputs-b',
+        load: () => ({
+          index: {
+            dependencies: {},
+            devDependencies: {},
+            all: new Set<string>(),
+            packages: [],
+          },
+          inputFingerprint: 'dependency-inputs-b',
+        }),
+      }),
+    });
+    setupState.persistence.loaded = makeSnapshot();
+
+    const result = await setupState.memory.getSnapshot('/input');
+
+    expect(setupState.inspections).toBe(1);
+    expect(result.dependencyInputFingerprint).toBe('dependency-inputs-b');
+    expect(setupState.persistence.saved[0]).toBe(result);
+  });
+
   it('does not reuse a cached profile for a dirty worktree', async () => {
     const dirtyState = makeState({
       worktreeState: 'dirty',
@@ -171,6 +238,42 @@ describe('RepositoryMemoryCoordinator', () => {
     expect(setupState.inspections).toBe(1);
     expect(result).toBe(setupState.persistence.saved[0]);
     expect(result.repositoryState.worktreeState).toBe('dirty');
+  });
+
+  it('does not reuse a snapshot when profile-input freshness is uncertain', async () => {
+    const setupState = setup({
+      observeState: async () => makeState({ snapshotReuseEligible: false }),
+    });
+    setupState.persistence.loaded = makeSnapshot();
+
+    const result = await setupState.memory.getSnapshot('/input');
+
+    expect(setupState.inspections).toBe(1);
+    expect(setupState.dependencyLoads).toBe(1);
+    expect(result).toBe(setupState.persistence.saved[0]);
+  });
+
+  it('does not reuse a snapshot when an empty architecture directory changes', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritch-memory-directory-'));
+    try {
+      const identity = makeIdentity(root);
+      const setupState = setup({
+        resolveIdentity: () => identity,
+        observeState: async () => makeState({ identity }),
+      });
+      setupState.persistence.loaded = makeSnapshot({
+        identity,
+        profile: makeProfile(root),
+      });
+      fs.mkdirSync(path.join(root, 'apps'));
+
+      const result = await setupState.memory.getSnapshot(root);
+
+      expect(setupState.inspections).toBe(1);
+      expect(setupState.persistence.saved[0]).toBe(result);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('reuses a snapshot when identity, root, revision, and version match', async () => {

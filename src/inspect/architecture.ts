@@ -4,6 +4,7 @@ import type { InventoryResult } from './types';
 import { resolveRepoRoot } from './root';
 import { buildFileInventory } from './inventory';
 import { fileExists, normalizeToPosix, readJsonSafe } from './fs';
+import { computeHeuristicConfidence } from './evidence';
 
 export type WorkspaceManagerId = 'npm' | 'pnpm' | 'yarn' | 'turbo' | 'nx' | 'rush' | 'lerna';
 
@@ -71,20 +72,7 @@ function toPosix(p: string): string {
   return normalizeToPosix(p);
 }
 
-function computeConfidence(scored: Array<{ score: number }>): number {
-  if (scored.length === 0) return 0;
-  const total = scored.reduce((sum, s) => sum + s.score, 0);
-  if (total <= 0) return 0;
-
-  const sorted = [...scored].sort((a, b) => b.score - a.score);
-  const primary = sorted[0];
-  const primaryScore = primary.score;
-  const secondScore = sorted[1]?.score ?? 0;
-
-  const ratio = primaryScore / total;
-  const closenessPenalty = secondScore > 0 && (primaryScore - secondScore) / primaryScore < 0.2 ? 0.12 : 0;
-  return Math.max(0, Math.min(1, ratio - closenessPenalty));
-}
+// computeConfidence is provided by src/inspect/evidence.ts.
 
 function hasInvPath(invPaths: Set<string>, rel: string): boolean {
   return invPaths.has(toPosix(rel));
@@ -199,14 +187,14 @@ export function detectArchitectureWithInventory(rootPath: string, inv: Inventory
   const workspaceScoreTotal = workspace.workspaceScoreEntries.reduce((sum, s) => sum + s.score, 0);
   if (workspace.workspaceScoreEntries.length > 0) {
     scored.push({ score: workspaceScoreTotal, source: 'workspace files' });
-    evidence.push(...workspace.workspaceEvidence.slice(0, 12));
+    evidence.push(...workspace.workspaceEvidence.slice(0, 12).map((item) => `workspace: ${item}`));
   }
 
   if (hasAnyDirEvidence) {
     const dirScore = WEIGHTS.knownDirs * Math.min(4, dirsPresent);
     scored.push({ score: dirScore, source: 'directory structure' });
     // Directory evidence never affects workspaceManager.
-    evidence.push(...dirEvidence.slice(0, 12));
+    evidence.push(...dirEvidence.slice(0, 12).map((item) => `structure: ${item}`));
   }
 
   if (scored.length === 0) {
@@ -227,15 +215,16 @@ export function detectArchitectureWithInventory(rootPath: string, inv: Inventory
     };
   }
 
-  const confidenceBase = computeConfidence(scored.map((s) => ({ score: s.score })));
+  const confidenceBase = computeHeuristicConfidence(
+    scored.map((s) => ({ score: s.score })),
+  );
 
   // directory-only penalty: if we have no workspace evidence, reduce confidence.
   const directoryOnly = workspace.workspaceScoreEntries.length === 0 && hasAnyDirEvidence;
   const confidence = directoryOnly ? Math.max(0, confidenceBase - WEIGHTS.directoryOnlyPenalty) : confidenceBase;
 
-  // monorepo decision: must have at least some directory or workspace evidence.
-  // Confidence threshold is conservative to avoid false positives.
-  const monorepo = confidence >= 0.25 && (workspace.workspaceScoreEntries.length > 0 || hasAnyDirEvidence);
+  // Directory names describe structure but do not establish a monorepo.
+  const monorepo = confidence >= 0.25 && workspace.workspaceScoreEntries.length > 0;
 
   return {
     monorepo,
