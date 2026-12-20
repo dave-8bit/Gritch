@@ -8,15 +8,13 @@ import { loadConfig } from '../config/config.service';
  * Ensures model/maxTokens from configuration are propagated consistently
  * into every provider call.
  */
-export function buildAIRequest(params: {
-  systemPrompt: string;
-  userPrompt: string;
-}): AIRequest {
+export function buildAIRequest(
+  params: Pick<AIRequest, 'systemPrompt' | 'userPrompt' | 'responseSchema'>,
+): AIRequest {
   const config = loadConfig();
 
   return {
-    systemPrompt: params.systemPrompt,
-    userPrompt: params.userPrompt,
+    ...params,
     model: config.model,
     maxTokens: config.maxTokens,
   };

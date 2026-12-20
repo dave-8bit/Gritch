@@ -61,6 +61,11 @@ export function loadConfig(): GritchConfig {
     }
   }
 
-  return { ...config, model: resolveModel(config) };
+  const envMaxTokens = Number(process.env.GRITCH_MAX_TOKENS);
+  const maxTokens = Number.isSafeInteger(envMaxTokens) && envMaxTokens > 0
+    ? envMaxTokens
+    : config.maxTokens;
+
+  return { ...config, model: resolveModel(config), maxTokens };
 }
 

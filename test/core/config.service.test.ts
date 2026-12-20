@@ -29,6 +29,7 @@ describe('ConfigService loadConfig()', () => {
 
   beforeEach(() => {
     delete process.env.GRITCH_PROVIDER;
+    vi.stubEnv('GRITCH_MAX_TOKENS', undefined);
 
     // Remove GRITCH_MODEL so default/config-file behavior is tested in a
     // clean state. Tests that intentionally verify env precedence will set
@@ -43,6 +44,7 @@ describe('ConfigService loadConfig()', () => {
 
   afterEach(() => {
     warnSpy.mockRestore();
+    vi.unstubAllEnvs();
 
     // Restore the original GRITCH_MODEL value (if any) to keep the
     // environment unchanged for subsequent tests/run.
@@ -72,6 +74,25 @@ describe('ConfigService loadConfig()', () => {
     expect(cfg.maxTokens).toBe(111);
     expect(cfg.reviewThreshold).toBe(configService.defaultConfig.reviewThreshold);
   });
+
+  it('uses GRITCH_MAX_TOKENS over the config-file token budget', () => {
+    vi.stubEnv('GRITCH_MAX_TOKENS', '4096');
+    existsSyncMock.mockImplementation((p) => String(p) === gritchConfigPath);
+    readFileSyncMock.mockReturnValue(JSON.stringify({ maxTokens: 111 }));
+
+    expect(configService.loadConfig().maxTokens).toBe(4096);
+  });
+
+  it.each(['', 'invalid', '0', '-1', '1.5'])(
+    'keeps the config-file token budget for an invalid GRITCH_MAX_TOKENS value (%j)',
+    (value) => {
+      vi.stubEnv('GRITCH_MAX_TOKENS', value);
+      existsSyncMock.mockImplementation((p) => String(p) === gritchConfigPath);
+      readFileSyncMock.mockReturnValue(JSON.stringify({ maxTokens: 111 }));
+
+      expect(configService.loadConfig().maxTokens).toBe(111);
+    },
+  );
 
   it('falls back to gitwise.config.json when gritch.config.json does not exist', () => {
     existsSyncMock.mockImplementation((p) => String(p) === gitwiseConfigPath);

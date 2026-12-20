@@ -21,6 +21,8 @@ import {
 // Ollama runs a local OpenAI-compatible API.
 // No API key is required for local inference.
 const OLLAMA_BASE_URL = 'http://localhost:11434';
+// The request includes loading the local model on a cold start.
+const OLLAMA_CHAT_TIMEOUT_MS = 120_000;
 
 export class OllamaProvider implements AIProvider {
   readonly capabilities: ProviderCapabilities = { chat: 'supported' };
@@ -39,8 +41,17 @@ export class OllamaProvider implements AIProvider {
               model: request.model ?? 'llama3',
               max_tokens: request.maxTokens ?? 1024,
               messages: buildChatMessages(request.systemPrompt, request.userPrompt),
+              ...(request.responseSchema && {
+                // Keep the completion budget available for the structured answer.
+                reasoning_effort: 'none',
+                response_format: {
+                  type: 'json_schema',
+                  json_schema: { name: 'response', schema: request.responseSchema },
+                },
+              }),
             }),
           },
+          OLLAMA_CHAT_TIMEOUT_MS,
         );
 
         if (!response.ok) {
