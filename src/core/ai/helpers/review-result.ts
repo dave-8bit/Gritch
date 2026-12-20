@@ -38,6 +38,36 @@ export const REVIEW_CATEGORIES = [
 ] as const;
 export const REVIEW_CONFIDENCES = ['high', 'medium', 'low'] as const;
 
+export const REVIEW_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    score: { type: 'number', minimum: REVIEW_SCORE_MIN, maximum: REVIEW_SCORE_MAX },
+    summary: { type: 'string', minLength: 1 },
+    issues: {
+      type: 'array',
+      maxItems: REVIEW_MAX_ISSUES,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          severity: { enum: REVIEW_SEVERITIES },
+          category: { enum: REVIEW_CATEGORIES },
+          file: { type: 'string', minLength: 1 },
+          line: { type: 'integer', minimum: 1 },
+          endLine: { type: 'integer', minimum: 1 },
+          description: { type: 'string', minLength: 1 },
+          evidence: { type: 'string', minLength: 1 },
+          suggestion: { type: 'string', minLength: 1 },
+          confidence: { enum: REVIEW_CONFIDENCES },
+        },
+        required: ['severity', 'category', 'file', 'description', 'evidence', 'suggestion', 'confidence'],
+      },
+    },
+  },
+  required: ['score', 'summary', 'issues'],
+};
+
 export type ReviewIssueSeverity = (typeof REVIEW_SEVERITIES)[number];
 export type ReviewIssueCategory = (typeof REVIEW_CATEGORIES)[number];
 export type ReviewConfidence = (typeof REVIEW_CONFIDENCES)[number];

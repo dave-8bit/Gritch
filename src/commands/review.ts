@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { AIService } from '../core/ai/ai.service';
 import { buildAIRequest } from '../core/ai/ai.request-builder';
 import {
+  REVIEW_RESPONSE_SCHEMA,
   REVIEW_TRUNCATED_MESSAGE,
   isReviewPassed,
   isReviewResponseIncomplete,
@@ -79,6 +80,7 @@ export async function reviewCommand(_language = 'typescript'): Promise<void> {
         buildAIRequest({
           systemPrompt: reviewSystemPrompt(),
           userPrompt: reviewUserPrompt(context, _language),
+          responseSchema: REVIEW_RESPONSE_SCHEMA,
         }),
       );
     } catch (err) {

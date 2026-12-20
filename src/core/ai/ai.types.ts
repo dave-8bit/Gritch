@@ -10,6 +10,8 @@ export interface AIRequest {
    * Kept optional to avoid breaking when different providers are introduced.
    */
   maxTokens?: number;
+  /** JSON Schema for providers that support structured output. */
+  responseSchema?: Record<string, unknown>;
 }
 
 export interface AIUsage {
